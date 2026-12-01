@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from colouring_factory import generators, timings
+from colouring_factory import generators, timings, variations
+from colouring_factory.storage import load_settings, save_settings
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
@@ -368,4 +369,31 @@ def test_the_charging_small_print_is_behind_a_question_mark(monkeypatch) -> None
     tucked = [str(block.value) for block in at.markdown]
     assert any("charged regardless" in text for text in tucked), (
         "the charging note has gone missing altogether"
+    )
+
+
+def test_the_chart_clock_does_not_start_while_the_batch_is_being_planned(
+    monkeypatch,
+) -> None:
+    """The chart's clock runs in the browser from the moment it is drawn, and
+    the past times it compares against cover the picture call alone. Drawn
+    before the plan for a batch of two, it counted the planning call too: on
+    1 December 2026 that took about a minute, the chart ran off its end and
+    said the drawing was slower than any on record while the drawing itself
+    was twenty seconds in, and finished in a normal thirty-one."""
+
+    save_settings({**load_settings(), "quick_alternatives": 2})
+
+    def still_planning(*args, **kwargs):
+        raise RuntimeError("stand-in for a plan that is still being written")
+
+    monkeypatch.setattr(variations, "build_variation_briefs", still_planning)
+
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.session_state["screen"] = "generate"
+    at.session_state["generation_idea"] = "a blue dinosaur"
+    at.run()
+
+    assert not any("wait-hist__bars" in str(block.value) for block in at.markdown), (
+        "the chart started its clock before the drawing had begun"
     )
