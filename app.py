@@ -5062,7 +5062,12 @@ def _render_generating_screen() -> None:
             f'<div class="drawing-progress">Drawing {min(done + 1, total)} of {total}</div>',
             unsafe_allow_html=True,
         )
-        st.markdown(_waiting_chart_html(done), unsafe_allow_html=True)
+        # Held empty until the picture call is about to start. The chart's
+        # clock runs in the browser from the moment it appears, and the times
+        # it compares against cover the picture call alone; drawn here, it
+        # also counted the first picture's planning call, which once took a
+        # minute and sent the chart off its end on a normal drawing.
+        chart_slot = st.empty()
         waiting_provider_id = _active_provider_id()
         waiting_spec = get_provider(waiting_provider_id)
         waiting_model = _model_for(waiting_provider_id, waiting_spec, load_settings())
@@ -5112,6 +5117,7 @@ def _render_generating_screen() -> None:
                     _build_generation_plan(idea)
             jobs = st.session_state.generation_jobs
             job_index = len(st.session_state.generation_collected)
+            chart_slot.markdown(_waiting_chart_html(job_index), unsafe_allow_html=True)
             # show_time is Streamlit's own elapsed counter, driven by the
             # browser's clock rather than by Python, so it keeps ticking for
             # the whole blocked call. The screen rebuilds between pictures, so
