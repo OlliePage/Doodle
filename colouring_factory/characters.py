@@ -65,6 +65,25 @@ def _sweep_stray_saves(root: Path) -> None:
             shutil.rmtree(entry, ignore_errors=True)
 
 
+# One photo is one angle and one expression standing in for a whole person, so
+# a portrait may be drawn from up to three (Ollie, 2 December 2026). The first
+# stays photo.png, which everything older already reads; the rest sit beside it
+# as photo-2.png and photo-3.png, so a character saved with one photo needs no
+# migration.
+MAX_PHOTOS = 3
+
+
+def _extra_photo_name(position: int) -> str:
+    return f"photo-{position}.png"
+
+
+def _check_photo_count(count: int) -> None:
+    if count < 1:
+        raise ValueError("A character needs a picture.")
+    if count > MAX_PHOTOS:
+        raise ValueError(f"A character can have up to {MAX_PHOTOS} photos.")
+
+
 def save_character(
     *,
     photo: bytes,
@@ -73,14 +92,16 @@ def save_character(
     kind: str,
     marks: str,
     appearance: str = "",
+    extra_photos: Sequence[bytes] = (),
 ) -> str:
     name = name.strip()
     if not name:
         raise ValueError("A character needs a name.")
     if kind not in CHARACTER_KINDS:
         raise ValueError(f"Unknown kind of character: {kind}")
-    if not photo or not portrait:
+    if not photo or not portrait or not all(extra_photos):
         raise ValueError("A character needs both a picture and a portrait.")
+    _check_photo_count(1 + len(extra_photos))
 
     # Microseconds, not seconds: three characters added in one second still sort.
     character_id = (
@@ -93,6 +114,8 @@ def save_character(
     staging.mkdir(parents=True, exist_ok=False)
     try:
         (staging / "photo.png").write_bytes(photo)
+        for position, extra in enumerate(extra_photos, start=2):
+            (staging / _extra_photo_name(position)).write_bytes(extra)
         (staging / "portrait.png").write_bytes(portrait)
         (staging / "character.json").write_text(
             json.dumps(
@@ -255,6 +278,42 @@ def load_character_image(character_id: str, *, portrait: bool = True) -> bytes:
     if not chosen.exists():
         raise FileNotFoundError(f"Character {character_id} has no such picture.")
     return chosen.read_bytes()
+
+
+def load_character_photos(character_id: str) -> tuple[bytes, ...]:
+    """Every photo on file for a character, the first one first."""
+
+    folder = _folder_for(character_id)
+    first = folder / "photo.png"
+    if not first.exists():
+        raise FileNotFoundError(f"Character {character_id} has no such picture.")
+    photos = [first.read_bytes()]
+    for position in range(2, MAX_PHOTOS + 1):
+        extra = folder / _extra_photo_name(position)
+        if extra.exists():
+            photos.append(extra.read_bytes())
+    return tuple(photos)
+
+
+def update_character_photos(character_id: str, photos: Sequence[bytes]) -> None:
+    """Replace a character's photos as a set, leaving the portrait and words
+    alone: a better photo is a reason to redraw, which stays its own step."""
+
+    _check_photo_count(len(photos))
+    if not all(photos):
+        raise ValueError("A character needs a picture.")
+    folder = _folder_for(character_id)
+    if not folder.exists():
+        raise FileNotFoundError(f"Character {character_id} was not found.")
+    names = ["photo.png"] + [
+        _extra_photo_name(position) for position in range(2, MAX_PHOTOS + 1)
+    ]
+    for name, photo in zip(names, photos):
+        (folder / name).write_bytes(photo)
+    # Going from three photos to two must not leave the old third to creep
+    # back into the next portrait.
+    for name in names[len(photos) :]:
+        (folder / name).unlink(missing_ok=True)
 
 
 def character_portrait_mtime(character_id: str) -> int:
