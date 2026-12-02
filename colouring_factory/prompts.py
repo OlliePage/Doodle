@@ -223,6 +223,27 @@ CHARACTER_LIKENESS_RULE = (
     "rather than a likeness."
 )
 
+# Scenes ask for a likeness, not a cartoon (Ollie, 2 December 2026). Aria's
+# portrait looked like her, and the same portrait put into a scene of her
+# finding a dinosaur egg came back as a stock storybook child he did not
+# recognise. Of four redraws, asking for a portrait artist's likeness, sending
+# her face close-ups and framing her nearer was the one he picked. The
+# caricature keeps the cartoon wording: exaggeration is its whole point.
+SCENE_LIKENESS_RULE = CHARACTER_LIKENESS_RULE.replace(
+    "Draw each one as a friendly cartoon who is unmistakably recognisable",
+    "Draw each person as a true-to-life likeness, the way a portrait artist "
+    "would, unmistakably recognisable",
+)
+assert SCENE_LIKENESS_RULE != CHARACTER_LIKENESS_RULE
+
+SAME_FACE_RULE = (
+    "Draw each person's face the way Doodle's drawing of them draws it: the "
+    "same true-to-life portrait style, the same face shape and jaw, the same "
+    "eye size and spacing, the same nose, mouth and eyebrows. Do not turn "
+    "them into a simplified cartoon child with big round eyes and a tiny "
+    "mouth; only their expression and pose change for the scene."
+)
+
 # Flattening hair into "one or two large closed shapes" was written to protect
 # the despeckle pass from strands a pixel wide, and it cost more than it saved:
 # hair length and parting are most of what makes a child recognisable at a
@@ -343,9 +364,9 @@ TOLD_APART_RULE = (
 # it asks for closeness and leaves the amount to the scene, and says plainly
 # that heads are a normal size.
 CAST_FOREGROUND_RULE = (
-    "Composition note for whoever the attached pictures show: draw them near "
-    "enough to the viewer that their faces read clearly, and let the action "
-    "decide how near. "
+    "Composition note for whoever the attached pictures show: unless the "
+    "idea needs their whole body, frame them from about the waist up, close "
+    "to the viewer, so each face is large on the page. "
     "Their heads are an ordinary size for their bodies and are never enlarged. "
     "A wide shot of small full-length figures lost in a landscape is the wrong "
     "answer, and so is a head too big for the body it is on."
@@ -737,8 +758,12 @@ def build_character_scene_prompt(
     extra_instructions: str = "",
     variation_brief: str = "",
     faces: str = "",
+    close_ups: Sequence[int] = (),
 ) -> str:
     """A scene starring saved characters, drawn from their reference pictures.
+
+    `close_ups` counts, per character in cast order, the face close-ups cut
+    from their photographs that are attached after every other picture.
 
     `characters` is (name, kind, marks, appearance) in the same order the
     reference pictures are attached, because that order is the only thing
@@ -796,11 +821,28 @@ def build_character_scene_prompt(
             line += f" {dropped_appearance.strip()}"
         introductions.append(line)
 
-    likeness_block = _spliced(CHARACTER_LIKENESS_RULE)
+    # Attached last, after the portraits and any dropped picture, so the
+    # ordinals above still name the same pictures.
+    owners = [
+        f"the next {count} are {name}'s" if count > 1 else f"the next is {name}'s"
+        for (name, *_rest), count in zip(characters, close_ups)
+        if count
+    ]
+    if owners:
+        introductions.append(
+            "The pictures after those are close-up photographs of faces, to "
+            "check each person's features against, in this order: "
+            + ", then ".join(owners)
+            + "."
+        )
+
+    likeness_block = _spliced(SCENE_LIKENESS_RULE)
     # Only when there is a cast: this rule asserts the attached picture is a
     # line drawing Doodle already made, which is false of a dropped photograph.
     if characters:
         likeness_block += "\n\n" + _spliced(PORTRAIT_MATCH_RULE)
+    if any(kind == "person" for _, kind, _, _ in characters):
+        likeness_block += "\n\n" + _spliced(SAME_FACE_RULE)
     if dropped_appearance is not None:
         likeness_block += "\n\n" + _spliced(DROPPED_PICTURE_RULE)
     likeness_block += "\n\n" + _spliced(POSE_FREEDOM_RULE)
@@ -1210,7 +1252,7 @@ def build_paired_sheet_prompt(
             "\n    Who is in it:\n"
             + _spliced(chr(10).join(introductions))
             + "\n\n"
-            + _spliced(CHARACTER_LIKENESS_RULE)
+            + _spliced(SCENE_LIKENESS_RULE)
             + "\n"
         )
 

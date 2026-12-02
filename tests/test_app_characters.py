@@ -2571,3 +2571,40 @@ def test_the_faces_chosen_for_the_scene_reach_the_drawing(monkeypatch) -> None:
         "Their faces in this scene: Ida: eyes wide, gasping at the owl."
         in (captured["prompt"])
     )
+def test_a_scene_sends_the_face_close_ups_and_draws_at_high_quality(
+    monkeypatch,
+) -> None:
+    """Ollie, 2 December 2026: Aria's portrait looked like her and the scene
+    did not. He picked the redraw that also had her face close-ups, a
+    likeness rather than a cartoon, and high quality."""
+
+    captured = {}
+
+    def fake_refine(**kwargs):
+        captured.update(kwargs)
+        return GeneratedArtwork(
+            image_bytes=ARTWORK, prompt="p", provider="OpenAI", model="gpt-image-2"
+        )
+
+    monkeypatch.setattr(generators, "refine_with_provider", fake_refine)
+    close_ups = (b"face-one", b"face-two")
+    aria_id = save_character(
+        photo=PHOTO_BYTES,
+        portrait=ARTWORK,
+        name="Aria",
+        kind="person",
+        marks="",
+        faces=close_ups,
+    )
+
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.session_state["chosen_characters"] = [aria_id]
+    at.session_state["screen"] = "generate"
+    at.session_state["generation_idea"] = "finding a dinosaur egg"
+    at.run()
+
+    assert not at.exception
+    assert captured["reference_images"][1:] == close_ups
+    assert captured["quality"] == "high"
+    assert "the next 2 are Aria's" in captured["prompt"]
+    assert "friendly cartoon" not in captured["prompt"]

@@ -718,3 +718,22 @@ def test_the_portrait_does_not_copy_the_clothes_it_is_told_about() -> None:
     )
 
     assert "do not copy their pattern or print" in prompt
+def test_a_scene_asks_for_a_likeness_and_names_whose_close_ups_follow() -> None:
+    """Ollie, 2 December 2026: the scene's "friendly cartoon" turned Aria into
+    a stock storybook child. The caricature keeps it."""
+
+    from colouring_factory.prompts import build_caricature_prompt
+
+    prompt = build_character_scene_prompt(
+        "finding a dinosaur egg",
+        [("Aria", "person", "", ""), ("Teddy", "toy", "", "")],
+        close_ups=(3, 0),
+    )
+
+    assert "friendly cartoon" not in prompt
+    assert "true-to-life likeness, the way a portrait artist" in prompt
+    assert "only their expression and pose change" in prompt
+    assert "in this order: the next 3 are Aria's." in prompt
+    assert "Teddy's" not in prompt
+    assert "frame them from about the waist up" in prompt
+    assert "friendly cartoon" in build_caricature_prompt("Aria", "person", "")
