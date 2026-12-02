@@ -116,6 +116,7 @@ from colouring_factory.providers import (
 from colouring_factory.prompts import (
     STYLE_PRESETS,
     build_caricature_prompt,
+    build_character_portrait_prompt,
     build_paired_sheet_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
@@ -3054,9 +3055,9 @@ def _draw_character_portrait(
     marks: str,
     appearance: str = "",
 ) -> GeneratedArtwork:
-    """Draw one caricature from up to three reference photographs.
+    """Draw a character's faithful portrait from up to three photographs.
 
-    Uses the provider's square size, not its portrait size: a caricature is
+    Uses the provider's square size, not its portrait size: a portrait is
     nothing but a face, and a face is the most badge-shaped thing Doodle draws.
     """
 
@@ -3067,7 +3068,7 @@ def _draw_character_portrait(
     return refine_with_provider(
         provider_id=provider_id,
         api_key=api_key,
-        prompt=build_caricature_prompt(
+        prompt=build_character_portrait_prompt(
             name, kind, marks, appearance, photo_count=len(photos)
         ),
         reference_images=photos,
@@ -3075,6 +3076,43 @@ def _draw_character_portrait(
         size=spec.square_size,
         quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
     )
+
+
+def _draw_character_caricature_as_doodle(character) -> None:
+    """Draw a fun caricature from their photos and open it as a new doodle.
+
+    Kept as its own button when the saved portrait became a faithful likeness
+    (Ollie, 2 December 2026). It never replaces the portrait, which is what
+    every scene copies their face from.
+    """
+
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    settings = load_settings()
+    photos = load_character_photos(character.id)
+    with st.spinner(f"Drawing a caricature of {character.name}…"):
+        artwork = refine_with_provider(
+            provider_id=provider_id,
+            api_key=api_key,
+            prompt=build_caricature_prompt(
+                character.name,
+                character.kind,
+                character.marks,
+                character.appearance,
+                photo_count=len(photos),
+            ),
+            reference_images=photos,
+            model=_model_for(provider_id, spec, settings),
+            size=spec.square_size,
+            quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
+        )
+    concept = f"A caricature of {character.name}"
+    st.session_state.generation_idea = concept
+    _adopt_artwork(artwork, concept, characters=[character.id])
+    _prepare_quick_outputs()
+    st.session_state.screen = "result"
+    st.rerun()
 
 
 def _open_character_portrait_as_doodle(character) -> None:
@@ -3175,6 +3213,29 @@ def _render_characters_screen() -> None:
                         ),
                     ):
                         _open_character_portrait_as_doodle(character)
+
+                    caricature_busy_key = f"busy_caricature_{character.id}"
+                    if (
+                        spec.max_reference_images >= 1
+                        and api_key
+                        and st.button(
+                            "Draw a caricature",
+                            key=f"caricature_character_{character.id}",
+                            width="stretch",
+                            icon=":material/sentiment_very_satisfied:",
+                            help=(
+                                "Draws a fun, exaggerated caricature from their "
+                                "photos as a new doodle. Costs one generation. "
+                                "Their portrait stays as it is."
+                            ),
+                        )
+                        and not _drawing_already_in_flight(caricature_busy_key)
+                    ):
+                        try:
+                            with _mark_in_flight(caricature_busy_key):
+                                _draw_character_caricature_as_doodle(character)
+                        except GeneratorError as exc:
+                            _show_guidance(exc.code, detail=str(exc))
 
                     if st.session_state.get("pending_character_delete") == character.id:
                         # Deleting a character removes the only copy of their
