@@ -78,30 +78,30 @@ def prepare_photo(photo_bytes: bytes, max_edge: int = MAX_PHOTO_EDGE_PX) -> byte
     return _bare_png(flattened)
 
 
-# How far a close-up reaches around the head, as a multiple of the head's
-# longer side: enough for the neck and the tops of the shoulders, which a
-# head-and-shoulders portrait shows, without the rest of the room.
-_CLOSE_UP_REACH = 2.2
-# The close-up's centre sits this far below the head's centre, as a share of
-# the head's height, so the space it adds goes to the shoulders, not the sky.
-_CLOSE_UP_DROP = 0.3
+# How far a close-up reaches around the face, as a multiple of the face's
+# longer side: enough for the hair, the neck and the tops of the shoulders,
+# which a head-and-shoulders portrait shows, without the rest of the room.
+_CLOSE_UP_REACH = 2.6
+# The close-up's centre sits this far below the face's centre, as a share of
+# the face's height, so the space it adds goes to the shoulders, not the sky.
+_CLOSE_UP_DROP = 0.45
 MAX_CLOSE_UP_EDGE_PX = 1024
 
 
 def face_close_up(
     photo_bytes: bytes, box: tuple[float, float, float, float], room: float = 1.0
 ) -> bytes:
-    """A square head-and-shoulders crop around the head `box` marks.
+    """A square head-and-shoulders crop around the face `box` marks.
 
-    `box` is (left, top, right, bottom) as fractions of the picture, hair
-    included. `room` widens or narrows the crop: 0.75 tighter, 1.4 looser.
+    `box` is (left, top, right, bottom) as fractions of the picture, forehead
+    to chin. `room` widens or narrows the crop: 0.75 tighter, 1.4 looser.
     Cut from the full-size original, before any shrinking, so the face keeps
     every pixel the phone gave it.
     """
 
     left, top, right, bottom = box
     if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1) or room <= 0:
-        raise ValueError("That is not a box around a head.")
+        raise ValueError("That is not a box around a face.")
 
     image = _upright_rgb(photo_bytes)
     width, height = image.size

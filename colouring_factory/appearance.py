@@ -171,20 +171,25 @@ def _ask_about_photos(
 
 # Asked once, of the first photo, when photos are chosen: no face-detection
 # library is installed, and the vision model that describes the photos can say
-# where the head is well enough for a head-and-shoulders crop.
+# where the face is well enough for a head-and-shoulders crop. The face alone,
+# not the head and hair: tried on Ollie's three characters on 2 December 2026,
+# a head-and-hair box came back about twice the head's real size (half the
+# picture wide for Ollie), so the crop barely zoomed in. The face box was
+# close to the real face, and the crop adds the hair and shoulders around it.
 _LOCATE_FACE_INSTRUCTION = (
-    "Find the main person's head in the attached photograph, including all "
-    "of their hair. Reply with only a JSON object giving the box around it as "
-    "fractions of the picture's width and height, measured from the top-left "
-    'corner: {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}. If there '
-    'is no head to find, reply {"found": false}.'
+    "Find the main person's face in the attached photograph: from the top of "
+    "the forehead to the bottom of the chin, and from one cheek to the other, "
+    "not their hair, ears or neck. Reply with only a JSON object giving a tight "
+    "box around it as fractions of the picture's width and height, measured "
+    'from the top-left corner: {"left": 0.0, "top": 0.0, "right": 0.0, '
+    '"bottom": 0.0}. If there is no face to find, reply {"found": false}.'
 )
 
 
 def locate_face(
     photo: bytes, *, provider_id: str, api_key: str
 ) -> tuple[float, float, float, float] | None:
-    """Where the head is in this photo, as (left, top, right, bottom) fractions.
+    """Where the face is in this photo, as (left, top, right, bottom) fractions.
 
     None when the reply cannot be used. The close-up it feeds is an extra, so
     an unusable answer leaves the portrait to the photos alone, as before.

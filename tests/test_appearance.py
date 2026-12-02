@@ -180,7 +180,7 @@ def test_the_head_box_is_read_from_the_reply(monkeypatch) -> None:
     assert box == (0.3, 0.1, 0.6, 0.5)
     parts = captured["messages"][0]["content"]
     assert any(part["type"] == "image_url" for part in parts)
-    assert "hair" in parts[0]["text"]
+    assert "chin" in parts[0]["text"]
 
 
 def test_a_box_wrapped_in_a_code_fence_is_still_read(monkeypatch) -> None:
