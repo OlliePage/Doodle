@@ -145,16 +145,35 @@ def _sweep_stray_saves(root: Path) -> None:
 MAX_PHOTOS = 3
 
 
-# A head-and-shoulders crop of the first photo, cut from the full-size
-# original before it was shrunk, so a portrait can copy the face from more
-# pixels than the whole photo gives it. Optional: a character added before
-# it existed, or whose head was not found, has none.
-_FACE_NAME = "face.png"
+# Head-and-shoulders crops of the photos, one per photo whose face was
+# found, each cut from its full-size original before it was shrunk, so a
+# portrait can copy the face from more pixels than a whole photo gives it.
+# Optional: a character added before they existed has none. The first keeps
+# the name it had when there was only one.
+_FACE_NAMES = tuple(
+    "face.png" if position == 1 else f"face-{position}.png"
+    for position in range(1, MAX_PHOTOS + 1)
+)
 
 
-def load_character_face(character_id: str) -> bytes | None:
-    path = _folder_for(character_id) / _FACE_NAME
-    return path.read_bytes() if path.exists() else None
+def load_character_faces(character_id: str) -> tuple[bytes, ...]:
+    folder = _folder_for(character_id)
+    return tuple(
+        (folder / name).read_bytes()
+        for name in _FACE_NAMES
+        if (folder / name).exists()
+    )
+
+
+def _write_faces(folder: Path, faces: Sequence[bytes]) -> None:
+    if len(faces) > MAX_PHOTOS or not all(faces):
+        raise ValueError("At most one close-up per photo.")
+    for name, face in zip(_FACE_NAMES, faces):
+        (folder / name).write_bytes(face)
+    # Close-ups of photos that have been replaced must not outlive them, or
+    # a redraw would take the face from a photo that is no longer on file.
+    for name in _FACE_NAMES[len(faces) :]:
+        (folder / name).unlink(missing_ok=True)
 
 
 def _extra_photo_name(position: int) -> str:
@@ -182,7 +201,7 @@ def save_character(
     usually: str = "",
     never: str = "",
     other: str = "",
-    face: bytes | None = None,
+    faces: Sequence[bytes] = (),
 ) -> str:
     name = name.strip()
     if not name:
@@ -207,8 +226,7 @@ def save_character(
         for position, extra in enumerate(extra_photos, start=2):
             (staging / _extra_photo_name(position)).write_bytes(extra)
         (staging / "portrait.png").write_bytes(portrait)
-        if face:
-            (staging / _FACE_NAME).write_bytes(face)
+        _write_faces(staging, faces)
         (staging / "character.json").write_text(
             json.dumps(
                 {
@@ -406,7 +424,7 @@ def load_character_photos(character_id: str) -> tuple[bytes, ...]:
 
 
 def update_character_photos(
-    character_id: str, photos: Sequence[bytes], *, face: bytes | None = None
+    character_id: str, photos: Sequence[bytes], *, faces: Sequence[bytes] = ()
 ) -> None:
     """Replace a character's photos as a set, leaving the portrait and words
     alone: a better photo is a reason to redraw, which stays its own step."""
@@ -426,11 +444,7 @@ def update_character_photos(
     # back into the next portrait.
     for name in names[len(photos) :]:
         (folder / name).unlink(missing_ok=True)
-    # The close-up belongs to the old first photo, so it goes with it.
-    if face:
-        (folder / _FACE_NAME).write_bytes(face)
-    else:
-        (folder / _FACE_NAME).unlink(missing_ok=True)
+    _write_faces(folder, faces)
 
 
 def character_portrait_mtime(character_id: str) -> int:
