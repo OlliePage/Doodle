@@ -1994,22 +1994,44 @@ def test_a_fourth_photo_is_refused_before_anything_is_drawn(monkeypatch) -> None
     assert "three" in " ".join(str(e.value) for e in at.error).lower()
 
 
-def test_a_small_photo_is_flagged_and_a_full_size_one_is_not() -> None:
-    """All three saved characters came from 480-to-640-pixel photos without
-    anyone being told. The warning names the size, before anything is
-    drawn, and stays quiet for a photo of a decent size."""
+def _captions(at: AppTest) -> str:
+    return " ".join(str(c.value) for c in at.caption)
+
+
+def test_every_chosen_photo_is_shown_as_used() -> None:
+    """Ollie, 2 December 2026: three photos chosen, one shown, and it looked
+    as though two were being ignored."""
+
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(
+        [
+            ("a.png", BIG_FRONT, "image/png"),
+            ("b.png", BIG_SIDE, "image/png"),
+            ("c.png", _photo(1200, 1200), "image/png"),
+        ]
+    )
+    at.run()
+
+    assert not at.exception
+    assert [i for i in at.get("image") if len(i.proto.imgs) == 3]
+    assert "All of these are used for the drawing." in _captions(at)
+
+
+def test_small_photos_get_a_quiet_note_and_no_warning() -> None:
+    """His 480 x 640 photos of Aria drew well and three yellow warnings made
+    them look broken. Small photos are mentioned once, gently."""
 
     at = _characters_screen()
     at.get("file_uploader")[0].set_value(("small.png", _photo(480, 640), "image/png"))
     at.run()
-    warnings = " ".join(str(w.value) for w in at.warning)
-    assert "480 × 640" in warnings
-    assert "full-size" in warnings
+
+    assert not [w for w in at.warning if "pixels" in str(w.value)]
+    assert "Some are small" in _captions(at)
 
     at = _characters_screen()
     at.get("file_uploader")[0].set_value(("big.png", BIG_FRONT, "image/png"))
     at.run()
-    assert not [w for w in at.warning if "full-size" in str(w.value)]
+    assert "Some are small" not in _captions(at)
 
 
 def test_a_redraw_uses_every_stored_photo(monkeypatch) -> None:
@@ -2395,3 +2417,20 @@ def test_new_photos_bring_a_new_close_up(monkeypatch) -> None:
     assert face is not None and face != _photo(300, 300, (1, 2, 3))
     assert _size(face)[0] == _size(face)[1]
 
+
+
+def test_the_edit_panel_shows_every_stored_photo() -> None:
+    save_character(
+        photo=BIG_FRONT,
+        extra_photos=(BIG_SIDE, _photo(900, 900)),
+        portrait=ARTWORK,
+        name="Aria",
+        kind="person",
+        marks="",
+    )
+
+    at = _characters_screen()
+
+    assert not at.exception
+    assert [i for i in at.get("image") if len(i.proto.imgs) == 3]
+    assert "Their photos on file" in _captions(at)

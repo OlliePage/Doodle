@@ -3090,7 +3090,7 @@ def _face_close_up_picker(uploads, *, key: str) -> bytes | None:
         return None
 
     choice = st.segmented_control(
-        "Face close-up",
+        "Face close-up, from the first photo",
         [*_CLOSE_UP_ROOM, "Don't use"],
         default="As found",
         key=key,
@@ -3122,25 +3122,32 @@ def _prepared_photos(uploads) -> tuple[bytes, ...]:
     return tuple(prepare_photo(upload.getvalue()) for upload in uploads)
 
 
-def _warn_small_photos(uploads) -> None:
-    """Name a small photo before anything is paid for.
+def _show_photo_set(uploads) -> None:
+    """Show every chosen photo, so it is plain that all of them are used.
 
-    All three characters saved on 31 August 2026 came from photos 480 to 640
-    pixels across, and nothing said so; Naomi's face was about 80 pixels wide.
-    A warning rather than a refusal, because sometimes it is the only photo.
+    Ollie, 2 December 2026: with three photos chosen, the screen showed only
+    the close-up of the first, which read as the other two being ignored.
+    Small photos get one quiet line rather than a yellow warning each: his
+    480 × 640 photos of Aria had her face clear and large enough to draw,
+    and three warnings made a usable set look broken. The size of the photo
+    says little about the size of the face in it.
     """
 
-    for upload in uploads:
-        size = photo_size(upload.getvalue())
-        if size and max(size) < SMALL_PHOTO_EDGE_PX:
-            width, height = size
-            st.warning(
-                f"{upload.name} is only {width} × {height} pixels, so there is "
-                "little face for the drawing to copy. A full-size photo gives a "
-                "much better likeness: if your phone asks what size to send, "
-                "choose the actual or largest size.",
-                icon=":material/photo_size_select_small:",
-            )
+    if not uploads:
+        return
+    st.image([upload.getvalue() for upload in uploads], width=140)
+    note = (
+        "All of these are used for the drawing."
+        if len(uploads) > 1
+        else "This photo is used for the drawing."
+    )
+    sizes = [photo_size(upload.getvalue()) for upload in uploads]
+    if any(size and max(size) < SMALL_PHOTO_EDGE_PX for size in sizes):
+        note += (
+            " Some are small, which is fine when the face is clear; a larger "
+            "photo gives the drawing a little more detail."
+        )
+    st.caption(note)
 
 
 def _portrait_choice_count() -> int:
@@ -3542,6 +3549,19 @@ def _render_characters_screen() -> None:
                         # the only control before this, and it destroys the
                         # photograph, so fixing a spelling mistake used to
                         # cost a re-upload and a paid drawing.
+                        try:
+                            stored = load_character_photos(character.id)
+                        except FileNotFoundError:
+                            stored = ()
+                        if stored:
+                            # The photos every redraw is drawn from, so it is
+                            # plain which ones Doodle holds (Ollie, 2 December
+                            # 2026).
+                            st.image(list(stored), width=90)
+                            st.caption(
+                                f"Their photo{'s' if len(stored) > 1 else ''} "
+                                "on file, used for every redraw."
+                            )
                         edit_name = st.text_input(
                             "Name",
                             value=character.name,
@@ -3678,7 +3698,7 @@ def _render_characters_screen() -> None:
                                 )
                                 or []
                             )
-                            _warn_small_photos(new_uploads)
+                            _show_photo_set(new_uploads)
                             new_face = _face_close_up_picker(
                                 new_uploads, key=f"close_up_{character.id}"
                             )
@@ -3787,7 +3807,7 @@ def _render_characters_screen() -> None:
             )
             or []
         )
-    _warn_small_photos(uploads)
+    _show_photo_set(uploads)
     face = _face_close_up_picker(uploads, key="character_close_up")
 
     if uploads and api_key and spec.text_model:
