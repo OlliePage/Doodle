@@ -107,6 +107,7 @@ from colouring_factory.pdf_export import (
 )
 from colouring_factory.photos import (
     MAX_ARTWORK_EDGE_PX,
+    MAX_PHOTO_EDGE_PX,
     SMALL_PHOTO_EDGE_PX,
     face_close_up,
     photo_size,
@@ -3080,7 +3081,12 @@ def _face_close_up_picker(uploads, *, key: str) -> bytes | None:
     found = st.session_state.get(f"{key}_found")
     if not found or found[0] != digest:
         try:
-            box = locate_face(first, provider_id=provider_id, api_key=api_key)
+            # The shrunk copy: the box is in fractions of the picture, so it
+            # fits the full-size original just as well, and a 34 MB phone PNG
+            # would otherwise be sent whole just to be measured.
+            box = locate_face(
+                _prepared_photo(first), provider_id=provider_id, api_key=api_key
+            )
         except (ValueError, GeneratorError):
             box = None
         found = (digest, box)
@@ -3103,8 +3109,8 @@ def _face_close_up_picker(uploads, *, key: str) -> bytes | None:
     if choice == "Don't use":
         return None
     try:
-        close_up = face_close_up(
-            first, box, room=_CLOSE_UP_ROOM.get(choice or "As found", 1.0)
+        close_up = _cut_close_up(
+            first, box, _CLOSE_UP_ROOM.get(choice or "As found", 1.0)
         )
     except ValueError:
         return None
@@ -3119,7 +3125,19 @@ def _prepared_photos(uploads) -> tuple[bytes, ...]:
         raise ValueError(
             f"Choose up to three photos of one person. You chose {len(uploads)}."
         )
-    return tuple(prepare_photo(upload.getvalue()) for upload in uploads)
+    return tuple(_prepared_photo(upload.getvalue()) for upload in uploads)
+
+
+# Cached because every click on the form reruns the script, and shrinking or
+# cropping a 34 MB phone PNG each time made the form crawl.
+@st.cache_data(max_entries=12, show_spinner=False)
+def _prepared_photo(photo: bytes) -> bytes:
+    return prepare_photo(photo)
+
+
+@st.cache_data(max_entries=12, show_spinner=False)
+def _cut_close_up(photo: bytes, box: tuple[float, ...], room: float) -> bytes:
+    return face_close_up(photo, box, room=room)
 
 
 def _show_photo_set(uploads) -> None:
@@ -3135,11 +3153,24 @@ def _show_photo_set(uploads) -> None:
 
     if not uploads:
         return
-    st.image([upload.getvalue() for upload in uploads], width=140)
+    # Shown from the very copies the drawing is sent, at full width in narrow
+    # columns, so opening one full screen shows exactly what the AI receives.
+    # A fixed pixel width had Streamlit shrink them to thumbnails, and Ollie
+    # could not tell whether the model was sent those (2 December 2026).
+    for column, upload in zip(st.columns(MAX_PHOTOS + 2), uploads):
+        with column:
+            try:
+                column.image(_prepared_photo(upload.getvalue()), width="stretch")
+            except ValueError:
+                column.caption(f"{upload.name} could not be read.")
     note = (
         "All of these are used for the drawing."
         if len(uploads) > 1
         else "This photo is used for the drawing."
+    )
+    note += (
+        f" Each is sent at up to {MAX_PHOTO_EDGE_PX:,} pixels on its long side,"
+        " and the face close-up below is cut from the full-size original."
     )
     sizes = [photo_size(upload.getvalue()) for upload in uploads]
     if any(size and max(size) < SMALL_PHOTO_EDGE_PX for size in sizes):
