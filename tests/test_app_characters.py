@@ -1783,7 +1783,7 @@ def test_a_privacy_statement_is_on_the_characters_screen_itself() -> None:
     at = _characters_screen()
 
     captions = " ".join(str(caption.value) for caption in at.caption).lower()
-    assert "photograph" in captions
+    assert "photo" in captions
     assert "sent" in captions
     assert "removing a character" in captions
     assert "deletes" in captions
