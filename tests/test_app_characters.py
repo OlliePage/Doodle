@@ -2049,3 +2049,44 @@ def test_changing_the_photos_replaces_them_and_keeps_the_portrait(
     assert len(load_character_photos(ida_id)) == 2
     assert load_character_image(ida_id) == ARTWORK
     assert "redraw" in " ".join(str(s.value) for s in at.success).lower()
+
+
+def test_adding_a_character_draws_a_faithful_likeness(monkeypatch) -> None:
+    """The portrait is what every scene copies a face from, so it is drawn
+    true to life. Ollie's choice on 2 December 2026."""
+
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    assert "true-to-life portrait of Aria" in calls[0]["prompt"]
+    assert "caricature" not in calls[0]["prompt"].lower()
+
+
+def test_the_caricature_is_its_own_doodle_and_leaves_the_portrait_alone(
+    monkeypatch,
+) -> None:
+    """Kept for fun as a separate button. It makes a new doodle from their
+    photos and must never replace the portrait scenes copy from."""
+
+    calls = _capture_refine(monkeypatch)
+    ida_id = save_character(
+        photo=PHOTO_BYTES,
+        extra_photos=(BIG_FRONT,),
+        portrait=ARTWORK,
+        name="Ida",
+        kind="person",
+        marks="",
+    )
+
+    at = _press(_characters_screen(), key=f"caricature_character_{ida_id}")
+
+    assert not at.exception
+    assert len(calls) == 1
+    assert "caricature of Ida" in calls[0]["prompt"]
+    assert calls[0]["reference_images"] == (PHOTO_BYTES, BIG_FRONT)
+    assert load_character_image(ida_id) == ARTWORK
+    assert at.session_state["screen"] == "result"

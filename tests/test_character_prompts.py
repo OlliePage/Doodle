@@ -12,6 +12,7 @@ from colouring_factory.prompts import (
     TOLD_APART_RULE,
     TOY_LIKENESS_RULE,
     build_caricature_prompt,
+    build_character_portrait_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
 )
@@ -225,6 +226,44 @@ def test_several_photos_are_called_one_person_to_combine() -> None:
     assert "all show Naomi" in several
     assert "combine" in several
     assert "the person in the attached picture," not in several
+
+
+def test_a_character_portrait_is_a_faithful_likeness_not_a_caricature() -> None:
+    """Every scene copies a character's face from their portrait. Drawn as a
+    caricature, the portraits came back as a generic cute cartoon instead:
+    Aria with big round eyes and loose hair her photo shows tied back, Ollie
+    with curls he does not have. Ollie chose a faithful likeness on
+    2 December 2026, with the caricature kept as its own button."""
+
+    prompt = build_character_portrait_prompt("Aria", "person", "", "Brown eyes.")
+    lowered = prompt.lower()
+
+    for word in ("caricature", "exaggerat", "push the"):
+        assert word not in lowered, f"{word!r} still asks for distortion"
+    assert "not a generic" in lowered
+    assert "real size and spacing" in lowered
+    assert "tied back" in lowered
+    assert "add nothing that is not in the attached picture" in lowered
+    assert BADGE_CORNERS_RULE in prompt
+    assert "Brown eyes." in prompt
+
+
+def test_the_portrait_spends_its_detail_on_the_face_not_the_clothes() -> None:
+    """The caricature's rule to subdivide the subject until a region count was
+    met is the likeliest source of Aria's portrait wearing forty tiny
+    flowers. A reference portrait's job is the face."""
+
+    prompt = build_character_portrait_prompt("Aria", "person", "")
+
+    assert "subdivide the subject itself" not in prompt
+    assert "keep their clothes plain" in prompt.lower()
+
+
+def test_a_portrait_from_several_photos_combines_them() -> None:
+    prompt = build_character_portrait_prompt("Naomi", "person", "", photo_count=2)
+
+    assert "all show Naomi" in prompt
+    assert "combine" in prompt
 
 
 def test_a_toy_and_a_named_character_get_different_prompts() -> None:

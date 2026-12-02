@@ -983,6 +983,95 @@ def build_caricature_prompt(
     return dedent(prompt).strip()
 
 
+# A saved character's portrait is the reference every scene copies their face
+# from, so it has to be them rather than a type. Drawn as a caricature it came
+# back as a stock cute cartoon (Aria with big round eyes and loose hair her
+# photo shows tied back, Ollie with curls he does not have), and every scene
+# repeated the drift. Ollie chose a faithful likeness on 2 December 2026; the
+# caricature remains, as its own button, for fun.
+LIKENESS_DIRECTION = (
+    "Draw this the way a careful portrait artist sketches a sitter, so that "
+    "their family would know them at a glance: closer to a likeness than to a "
+    "cartoon. Keep the real proportions of their face: its outline and width, "
+    "the eyes at their real size and spacing, the real nose, mouth, ears and "
+    "eyebrows. Keep the hair exactly as the photograph shows it, including its "
+    "length, parting, wave and whether it is loose or tied back. Do not make "
+    "the eyes larger, the face rounder or the features neater than they are. "
+    "It is not a generic cute child or a stock cartoon face. Give them "
+    "a relaxed, natural expression with the mouth closed or a small smile, "
+    "because scenes take their expression from what is happening. Spend the "
+    "detail on the face and hair and keep their clothes plain: scenes dress "
+    "them for the occasion."
+)
+
+
+def build_character_portrait_prompt(
+    name: str,
+    kind: str,
+    marks: str,
+    appearance: str = "",
+    *,
+    age_profile: str = "6-9 years",
+    photo_count: int = 1,
+) -> str:
+    """The faithful head-and-shoulders portrait a saved character is kept as.
+
+    Shares the caricature's badge framing and line rules, because the library
+    shows this drawing as a round badge and opens it as a doodle, but none of
+    its exaggeration or its region-count density rule.
+    """
+
+    if kind not in ("person", "toy", "character"):
+        raise ValueError(f"Unknown kind of character: {kind}")
+    level = DETAIL_LEVELS.get(age_profile, DETAIL_LEVELS["6-9 years"])
+    subject = _KIND_ARTICLES[kind]
+    marks_line = f" {marks.strip()}" if marks.strip() else ""
+    appearance_line = f" {appearance.strip()}" if appearance.strip() else ""
+
+    likeness_block = _spliced(CHARACTER_LIKENESS_RULE)
+    if kind == "toy":
+        likeness_block += "\n\n" + _spliced(TOY_LIKENESS_RULE)
+    elif kind == "character":
+        likeness_block += "\n\n" + _spliced(NAMED_CHARACTER_RULE)
+
+    if photo_count > 1:
+        subject_line = (
+            f"    Subject: a true-to-life portrait of {name}, head and "
+            f"shoulders only, facing forward. The {photo_count} attached "
+            f"photographs all show {name}, from different angles or on "
+            f"different days: combine them into one likeness of this one "
+            f"{subject}, trusting what they agree on."
+            f"{marks_line}{appearance_line}"
+        )
+    else:
+        subject_line = (
+            f"    Subject: a true-to-life portrait of {name}, the {subject} in "
+            f"the attached picture, head and shoulders only, facing "
+            f"forward.{marks_line}{appearance_line}"
+        )
+
+    prompt = f"""
+    Create an original black-and-white colouring-book portrait.
+
+{subject_line}
+
+{likeness_block}
+
+    Likeness direction: {LIKENESS_DIRECTION} {_NOTHING_ADDED}
+
+    Visual rules:
+{_spliced(VISUAL_RULES)}
+
+{_spliced(BADGE_CORNERS_RULE)}
+
+    Line profile: {level.line_rule}
+    """
+
+    # No detail profile: at the older levels it welcomes pattern on clothing,
+    # which is the opposite of the plain clothes asked for above.
+    return dedent(prompt).strip()
+
+
 def build_paired_sheet_prompt(
     concept: str,
     characters: Sequence[tuple[str, str, str, str]] = (),
