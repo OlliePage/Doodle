@@ -149,3 +149,87 @@ def test_every_photo_is_sent_and_called_the_same_person(monkeypatch) -> None:
     assert sum(block.get("type") == "image" for block in blocks) == 3
     instruction = blocks[0]["text"]
     assert "all show the same" in instruction
+def _openai_replying(monkeypatch, text: str) -> dict:
+    captured: dict = {}
+
+    class _Completions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            message = types.SimpleNamespace(content=text)
+            return types.SimpleNamespace(
+                choices=[types.SimpleNamespace(message=message)]
+            )
+
+    class _Client:
+        def __init__(self, **kwargs):
+            self.chat = types.SimpleNamespace(completions=_Completions())
+
+    fake_module = types.ModuleType("openai")
+    fake_module.OpenAI = _Client
+    monkeypatch.setitem(sys.modules, "openai", fake_module)
+    return captured
+
+
+def test_the_head_box_is_read_from_the_reply(monkeypatch) -> None:
+    captured = _openai_replying(
+        monkeypatch, '{"left": 0.3, "top": 0.1, "right": 0.6, "bottom": 0.5}'
+    )
+
+    box = appearance.locate_face(PHOTO, provider_id="openai", api_key="sk-test")
+
+    assert box == (0.3, 0.1, 0.6, 0.5)
+    parts = captured["messages"][0]["content"]
+    assert any(part["type"] == "image_url" for part in parts)
+    assert "hair" in parts[0]["text"]
+
+
+def test_a_box_wrapped_in_a_code_fence_is_still_read(monkeypatch) -> None:
+    _openai_replying(
+        monkeypatch,
+        '```json\n{"left": 0.2, "top": 0.05, "right": 0.5, "bottom": 0.4}\n```',
+    )
+
+    box = appearance.locate_face(PHOTO, provider_id="openai", api_key="sk-test")
+
+    assert box == (0.2, 0.05, 0.5, 0.4)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I can't see a face in this picture.",
+        '{"left": 0.6, "top": 0.1, "right": 0.3, "bottom": 0.5}',
+        '{"left": -0.2, "top": 0.1, "right": 0.3, "bottom": 1.5}',
+        '{"left": 0.3, "top": 0.1}',
+        '{"found": false}',
+    ],
+)
+def test_an_unusable_answer_means_no_close_up(monkeypatch, reply: str) -> None:
+    """The close-up is an extra. A reply it cannot use leaves the drawing to
+    the photos alone, as before, rather than stopping the form."""
+
+    _openai_replying(monkeypatch, reply)
+
+    assert (
+        appearance.locate_face(PHOTO, provider_id="openai", api_key="sk-test") is None
+    )
+
+
+def test_google_reads_the_head_box_too(monkeypatch) -> None:
+    monkeypatch.setattr(
+        appearance,
+        "urlopen",
+        lambda request, timeout=None: _google_reply(
+            '{"left": 0.25, "top": 0.1, "right": 0.55, "bottom": 0.45}'
+        ),
+    )
+
+    box = appearance.locate_face(PHOTO, provider_id="google", api_key="AIza-test")
+
+    assert box == (0.25, 0.1, 0.55, 0.45)
+
+
+def test_finding_the_head_needs_a_text_model() -> None:
+    with pytest.raises(GeneratorError) as excinfo:
+        appearance.locate_face(PHOTO, provider_id="recraft", api_key="token")
+    assert excinfo.value.code == "no_text_model"

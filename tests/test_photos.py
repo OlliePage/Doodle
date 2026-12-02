@@ -8,6 +8,7 @@ from PIL.TiffImagePlugin import IFDRational
 
 from colouring_factory.photos import (
     SMALL_PHOTO_EDGE_PX,
+    face_close_up,
     photo_size,
     prepare_photo,
 )
@@ -243,3 +244,66 @@ def test_a_photo_the_size_of_the_saved_ones_counts_as_small() -> None:
 
 def test_an_unreadable_photo_has_no_size() -> None:
     assert photo_size(b"not a picture") is None
+def _photo_with_a_head(size=(2000, 2000), head=(900, 400, 1100, 650)) -> bytes:
+    """A white picture with a red block where the head is."""
+
+    image = Image.new("RGB", size, "white")
+    image.paste((220, 20, 20), head)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def _box(head=(900, 400, 1100, 650), size=(2000, 2000)) -> tuple[float, ...]:
+    width, height = size
+    left, top, right, bottom = head
+    return (left / width, top / height, right / width, bottom / height)
+
+
+def _open(png: bytes) -> Image.Image:
+    return Image.open(BytesIO(png)).convert("RGB")
+
+
+def test_the_close_up_is_square_and_has_the_head_in_it() -> None:
+    close_up = _open(face_close_up(_photo_with_a_head(), _box()))
+
+    width, height = close_up.size
+    assert width == height
+    # The head sits across the middle, a little above centre, leaving room
+    # below it for the shoulders.
+    assert close_up.getpixel((width // 2, int(height * 0.4))) == (220, 20, 20)
+    assert close_up.getpixel((2, 2)) == (255, 255, 255)
+
+
+def test_tighter_and_looser_change_how_much_is_around_the_head() -> None:
+    photo = _photo_with_a_head()
+
+    sizes = [face_close_up(photo, _box(), room=room) for room in (0.75, 1.0, 1.4)]
+
+    edges = [_open(png).size[0] for png in sizes]
+    assert edges[0] < edges[1] < edges[2]
+
+
+def test_the_close_up_is_cut_from_the_full_size_photo() -> None:
+    """Cut before any shrinking, so a phone's 4000-pixel original gives the
+    face its full detail rather than the stored copy's 1536 pixels."""
+
+    photo = _photo_with_a_head(size=(4000, 4000), head=(1800, 800, 2200, 1300))
+
+    close_up = _open(face_close_up(photo, _box((1800, 800, 2200, 1300), (4000, 4000))))
+
+    assert close_up.size[0] > 1000
+
+
+def test_a_head_near_the_edge_stays_inside_the_picture() -> None:
+    photo = _photo_with_a_head(size=(800, 600), head=(0, 0, 300, 400))
+
+    close_up = _open(face_close_up(photo, _box((0, 0, 300, 400), (800, 600)), room=1.4))
+
+    assert close_up.size[0] == close_up.size[1] <= 600
+    assert close_up.getpixel((5, 5)) == (220, 20, 20)
+
+
+def test_an_impossible_box_is_refused() -> None:
+    with pytest.raises(ValueError):
+        face_close_up(_photo_with_a_head(), (0.6, 0.1, 0.3, 0.5))
