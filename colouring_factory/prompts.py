@@ -736,6 +736,7 @@ def build_character_scene_prompt(
     target: str = "A4 page",
     extra_instructions: str = "",
     variation_brief: str = "",
+    faces: str = "",
 ) -> str:
     """A scene starring saved characters, drawn from their reference pictures.
 
@@ -831,6 +832,16 @@ def build_character_scene_prompt(
         closing += "\n" + _spliced(exemption) + "\n"
     closing += "\n" + _spliced(CAST_FOREGROUND_RULE) + "\n"
 
+    # Chosen for this scene by a text model before drawing (see
+    # variations.scene_expressions), so the faces react to what is happening
+    # instead of repeating the portrait.
+    faces_line = (
+        f"\n    Their faces in this scene: {faces.strip()} Draw these "
+        "expressions boldly enough to read at a glance.\n"
+        if faces.strip()
+        else ""
+    )
+
     prompt = f"""
     Create an original black-and-white colouring-book illustration for {level.reader}.
 
@@ -838,7 +849,7 @@ def build_character_scene_prompt(
 
     Who is in it:
 {_spliced(chr(10).join(introductions))}
-
+{faces_line}
 {likeness_block}
 
     Visual rules:

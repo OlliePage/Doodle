@@ -233,3 +233,55 @@ def split_pairing_results(
     if pairing_completed:
         return list(artworks[:-1]), artworks[-1]
     return list(artworks), None
+# Ollie, 2 December 2026: when a scene's idea says nothing about faces, the
+# image model fell back on the portrait's smile, or a mild pleasant look. A
+# text model picks what each character would feel at that moment first, and
+# the drawing is told it. One request covers every scene in the batch.
+_EXPRESSIONS_INSTRUCTION = (
+    "You direct the faces in children's colouring-book pictures. For each "
+    "scene below, decide what each of these characters would be feeling at "
+    "that moment and how it shows on their face: mouth, eyes, eyebrows and "
+    "where they are looking. Be bold and specific, give different characters "
+    "different reactions where it suits the scene, and keep it to one short "
+    "sentence per character. If the scene already says how someone looks or "
+    "feels, keep to what it says.\n\n"
+    "Characters: {names}\n\n"
+    "Scenes:\n{scenes}\n\n"
+    "Reply with only a JSON array of exactly {count} strings, one per scene in "
+    'order, each naming every character, for example ["Aria: ...  Naomi: ..."].'
+)
+
+
+def scene_expressions(
+    scenes: Sequence[str],
+    names: Sequence[str],
+    *,
+    provider_id: str,
+    api_key: str,
+) -> tuple[str, ...]:
+    """One line of facial direction per scene, or empty strings when the text
+    model cannot be reached or answers badly: a drawing without this
+    direction is still a drawing, so it never stops one."""
+
+    nothing = tuple("" for _ in scenes)
+    spec = get_provider(provider_id)
+    if not scenes or not names or not spec.text_model or not api_key.strip():
+        return nothing
+    instruction = _EXPRESSIONS_INSTRUCTION.format(
+        names=", ".join(names),
+        scenes="\n".join(
+            f"{index}. {scene.strip()}" for index, scene in enumerate(scenes, start=1)
+        ),
+        count=len(scenes),
+    )
+    try:
+        if spec.id == "google":
+            reply = _google_text(spec.text_model, api_key.strip(), instruction)
+        else:
+            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+        directions = _extract_json_array(reply)
+    except Exception:
+        return nothing
+    if len(directions) != len(scenes):
+        return nothing
+    return tuple(directions)

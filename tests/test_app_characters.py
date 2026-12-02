@@ -2534,3 +2534,40 @@ def test_the_three_choices_ask_for_three_expressions_and_say_which(
         if caption
     ]
     assert sorted(captions) == sorted(label for label, _ in PORTRAIT_EXPRESSIONS)
+def test_the_faces_chosen_for_the_scene_reach_the_drawing(monkeypatch) -> None:
+    """Ollie, 2 December 2026: when the idea says nothing about faces, a
+    model should first decide what expressions suit the scene, and the
+    drawing should be told them."""
+
+    from colouring_factory import variations
+
+    captured = {}
+    asked = {}
+
+    def fake_refine(**kwargs):
+        captured.update(kwargs)
+        return GeneratedArtwork(
+            image_bytes=ARTWORK, prompt="p", provider="OpenAI", model="gpt-image-2"
+        )
+
+    def fake_faces(scenes, names, **_):
+        asked["scenes"], asked["names"] = list(scenes), list(names)
+        return tuple("Ida: eyes wide, gasping at the owl." for _ in scenes)
+
+    monkeypatch.setattr(generators, "refine_with_provider", fake_refine)
+    monkeypatch.setattr(variations, "scene_expressions", fake_faces)
+    ida_id, _bo_id = _save_two_characters()
+
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.session_state["chosen_characters"] = [ida_id]
+    at.session_state["screen"] = "generate"
+    at.session_state["generation_idea"] = "an owl in a forest at night"
+    at.run()
+
+    assert not at.exception
+    assert asked["names"] == ["Ida"]
+    assert asked["scenes"] == ["an owl in a forest at night"]
+    assert (
+        "Their faces in this scene: Ida: eyes wide, gasping at the owl."
+        in (captured["prompt"])
+    )

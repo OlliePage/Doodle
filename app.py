@@ -132,7 +132,11 @@ from colouring_factory.prompts import (
     build_colour_suggestion_prompt,
     build_refinement_prompt,
 )
-from colouring_factory.variations import build_variation_briefs, split_pairing_results
+from colouring_factory.variations import (
+    build_variation_briefs,
+    scene_expressions,
+    split_pairing_results,
+)
 from colouring_factory.storage import (
     GROWN_UP_LEVEL,
     QUICK_AGE_CHOICES,
@@ -2413,6 +2417,8 @@ def _render_alternatives_picker() -> None:
             st.caption(
                 candidate.metadata.get("brief") or "Drawn from the idea as written."
             )
+            if candidate.metadata.get("faces"):
+                st.caption(f"Faces: {candidate.metadata['faces']}")
 
 
 def _remember_chosen(character_id: str) -> None:
@@ -4708,6 +4714,14 @@ def _build_generation_plan(idea: str) -> None:
         # position.
         if dropped:
             references = (*references, dropped)
+        faces = list(
+            scene_expressions(
+                [brief or idea for brief in briefs],
+                [name for _, name, _kind, _marks, _appearance in chosen],
+                provider_id=provider_id,
+                api_key=api_key,
+            )
+        )
         prompts = [
             build_character_scene_prompt(
                 # The photograph is attached to this request and its
@@ -4727,11 +4741,13 @@ def _build_generation_plan(idea: str) -> None:
                 style_name=str(options["style"]),
                 target="A4 page",
                 variation_brief=brief,
+                faces=face,
             )
-            for level, brief in zip(levels, briefs)
+            for level, brief, face in zip(levels, briefs, faces)
         ]
     else:
         references = ()
+        faces = [""] * len(briefs)
         prompts = [
             build_colouring_prompt(
                 idea,
@@ -4754,12 +4770,15 @@ def _build_generation_plan(idea: str) -> None:
             "prompt": prompt,
             "level": level,
             "brief": brief,
+            "faces": face,
             # The pair's second sheet is appended last and is drawn from the
             # first rather than from the same words again, so its prompt is
             # built at drawing time when that first sheet exists.
             "pair_partner": pairing and index == len(prompts) - 1,
         }
-        for index, (prompt, level, brief) in enumerate(zip(prompts, levels, briefs))
+        for index, (prompt, level, brief, face) in enumerate(
+            zip(prompts, levels, briefs, faces)
+        )
     ]
     st.session_state.generation_collected = []
     st.session_state.generation_seconds = []
@@ -4890,6 +4909,7 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
     ]
 
     artwork.metadata["brief"] = job["brief"]
+    artwork.metadata["faces"] = job.get("faces", "")
     artwork.metadata["detail_level"] = job["level"]
     # Recorded so a later badge redraw draws whoever was actually in this
     # picture, never whoever happens to be ticked when that button is
