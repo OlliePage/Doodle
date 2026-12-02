@@ -736,4 +736,5 @@ def test_a_scene_asks_for_a_likeness_and_names_whose_close_ups_follow() -> None:
     assert "in this order: the next 3 are Aria's." in prompt
     assert "Teddy's" not in prompt
     assert "frame them from about the waist up" in prompt
+    assert "if the idea names a place or setting" in prompt
     assert "friendly cartoon" in build_caricature_prompt("Aria", "person", "")

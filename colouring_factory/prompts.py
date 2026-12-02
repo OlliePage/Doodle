@@ -363,10 +363,17 @@ TOLD_APART_RULE = (
 # the same distance, page after page — a nodding doll rather than a person. So
 # it asks for closeness and leaves the amount to the scene, and says plainly
 # that heads are a normal size.
+# Waist-up framing kept Aria recognisable, and "feeding the ducks at the
+# park" then showed no park at all. Ollie, 2 December 2026: pull back when the
+# idea names a place.
 CAST_FOREGROUND_RULE = (
-    "Composition note for whoever the attached pictures show: unless the "
-    "idea needs their whole body, frame them from about the waist up, close "
-    "to the viewer, so each face is large on the page. "
+    "Composition note for whoever the attached pictures show: if the idea "
+    "names a place or setting, such as a park, a beach, a kitchen or a "
+    "forest, pull back far enough to show that place around them, with "
+    "them standing in the foreground and their faces still large enough to "
+    "read clearly. Otherwise, unless the idea needs their whole body, frame "
+    "them from about the waist up, close to the viewer, so each face is "
+    "large on the page. "
     "Their heads are an ordinary size for their bodies and are never enlarged. "
     "A wide shot of small full-length figures lost in a landscape is the wrong "
     "answer, and so is a head too big for the body it is on."
