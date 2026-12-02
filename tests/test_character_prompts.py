@@ -558,6 +558,24 @@ def test_no_rule_calls_a_dropped_picture_a_drawing_of_a_character() -> None:
         assert lie not in prompt, f"a dropped photograph is called a drawing: {lie!r}"
 
 
+def test_no_rule_pulls_every_face_back_to_the_portrait_s_smile() -> None:
+    """Every scene came back with the same fixed grin, whether the family was
+    doing a puzzle or meeting a unicorn. The rule asking for a fitting
+    expression was outvoted by two others: the shared drawing rules asked for
+    "friendly expressions", and the portrait rule said to copy the mouth and
+    eyebrows, which are the expression, from a portrait that is a grin."""
+
+    prompt = build_character_scene_prompt(
+        "doing a jigsaw puzzle",
+        [("Naomi", "person", "", ""), ("Aria", "person", "", "")],
+    )
+
+    assert "friendly expressions" not in prompt
+    assert "the mouth, the eyebrows" not in prompt
+    assert "not their expression" in prompt
+    assert "concentrating" in prompt
+
+
 def test_the_pose_rule_still_refuses_the_nodding_doll() -> None:
     """Reworded to cover a photograph as well as a portrait, so check the
     instruction it exists for survived the rewording. A photograph has the same

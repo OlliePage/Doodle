@@ -197,7 +197,7 @@ VISUAL_RULES = (
     "- Pure white background.\n"
     "- Black line work only: no colour, grey, shading, shadows, gradients or hatching.\n"
     "- Every enclosed shape must be left white, so it can be coloured in.\n"
-    "- Coherent anatomy and friendly expressions.\n"
+    "- Coherent anatomy, and faces whose expressions fit what is happening.\n"
     "- Skin is left plain: no dots, speckles, stipple, cross-hatching, "
     "freckles, blemishes or pattern of any kind on a face, a neck, an arm, a "
     "hand or any other bare skin, however detailed the rest of the page is. A "
@@ -260,16 +260,25 @@ CHARACTER_LIKENESS_RULE = (
 PORTRAIT_MATCH_RULE = (
     "Each attached picture is the line drawing Doodle has already made of that "
     "character and shows their family. It is the authority on who they are. "
-    "Take from it the face \u2014 the shape of the eyes, the nose, the mouth, "
-    "the eyebrows \u2014 along with the hair and anything worn on the head, "
-    "such as glasses or a hair clip, so that the character in your picture and "
-    "the character in that drawing are plainly the same one drawn twice, not "
-    "two who look similar. Their clothes are not part of who they are: dress "
+    "Take from it the face \u2014 its outline, the shape and spacing of the "
+    "eyes, the nose, the ears \u2014 along with the hair and anything worn on "
+    "the head, such as glasses or a hair clip, so that the character in your "
+    "picture and the character in that drawing are plainly the same one drawn "
+    "twice, not two who look similar. Take who they are from it, not their "
+    "expression: the drawing's smile is only how they looked on the day it "
+    "was drawn. Their mouth, eyebrows and eyes show what they feel in your "
+    "scene. Their clothes are not part of who they are: dress "
     "them for the scene, and draw whatever they wear the way the reader "
     "profile demands. A patterned top in the drawing must not become a "
     "patterned top in your picture unless the reader profile allows pattern."
 )
 
+# The match rule above used to list the mouth and eyebrows among the things to
+# copy. They are the expression, and every portrait is a grin, so that one
+# clause outvoted this rule and every scene got the same fixed smile, at a
+# jigsaw or in front of a unicorn alike (Ollie, 2 December 2026). The shared
+# visual rules' "friendly expressions" pulled the same way.
+#
 # The portrait a character is drawn from is one forward-facing smile, and
 # nothing told the model that only the face was being copied. So every scene
 # came back with the same expression at the same angle whatever was happening
