@@ -2090,3 +2090,56 @@ def test_the_caricature_is_its_own_doodle_and_leaves_the_portrait_alone(
     assert calls[0]["reference_images"] == (PHOTO_BYTES, BIG_FRONT)
     assert load_character_image(ida_id) == ARTWORK
     assert at.session_state["screen"] == "result"
+
+
+def test_the_description_fields_reach_the_portrait_and_are_saved(monkeypatch) -> None:
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+    at.text_input(key="character_age").set_value("2").run()
+    at.text_input(key="character_never").set_value("A fringe").run()
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    assert "Aria is 2 years old." in calls[0]["prompt"]
+    assert "Never draw them with a fringe." in calls[0]["prompt"]
+    (aria,) = list_characters()
+    assert (aria.age, aria.never) == ("2", "A fringe")
+
+
+def test_the_edit_panel_saves_the_description_fields() -> None:
+    aria_id = save_character(
+        photo=PHOTO_BYTES, portrait=ARTWORK, name="Aria", kind="person", marks=""
+    )
+
+    at = _characters_screen()
+    at.text_input(key=f"edit_age_{aria_id}").set_value("3").run()
+    at.text_input(key=f"edit_height_{aria_id}").set_value("Shorter than Naomi").run()
+    at = _press(at, key=f"save_character_{aria_id}")
+
+    assert not at.exception
+    aria = load_character(aria_id)
+    assert (aria.age, aria.height) == ("3", "Shorter than Naomi")
+
+
+def test_filling_in_from_the_photo_keeps_the_description_fields(monkeypatch) -> None:
+    """That button rewrites the whole record with a fresh description. It
+    must carry the parent's own fields across, not quietly blank them."""
+
+    aria_id = save_character(
+        photo=PHOTO_BYTES,
+        portrait=ARTWORK,
+        name="Aria",
+        kind="person",
+        marks="",
+        age="2",
+        never="A fringe",
+    )
+
+    at = _press(_characters_screen(), key=f"describe_character_{aria_id}")
+
+    assert not at.exception
+    aria = load_character(aria_id)
+    assert aria.appearance == DRAFT_APPEARANCE
+    assert (aria.age, aria.never) == ("2", "A fringe")
