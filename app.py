@@ -164,6 +164,9 @@ from colouring_factory.storage import (
 # those strokes in the first place.
 DEFAULT_QUALITY = "medium"
 PORTRAIT_QUALITY = "high"
+# Scenes with saved characters too: at medium the faces came back as a
+# stock cartoon child (Ollie, 2 December 2026).
+CAST_SCENE_QUALITY = "high"
 
 
 def _drawing_already_in_flight(flag_key: str) -> bool:
@@ -4714,6 +4717,15 @@ def _build_generation_plan(idea: str) -> None:
         # position.
         if dropped:
             references = (*references, dropped)
+        # Each character's face close-ups go after everything else, as many
+        # as the provider has room for, in cast order.
+        room = spec.max_reference_images - len(references)
+        close_up_counts = []
+        for character_id, *_ in chosen:
+            cut = load_character_faces(character_id)[: max(room, 0)]
+            references = (*references, *cut)
+            close_up_counts.append(len(cut))
+            room -= len(cut)
         faces = list(
             scene_expressions(
                 [brief or idea for brief in briefs],
@@ -4742,6 +4754,7 @@ def _build_generation_plan(idea: str) -> None:
                 target="A4 page",
                 variation_brief=brief,
                 faces=face,
+                close_ups=close_up_counts,
             )
             for level, brief, face in zip(levels, briefs, faces)
         ]
@@ -4820,6 +4833,8 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
 
     job = st.session_state.generation_jobs[job_index]
     chosen_ids = list(st.session_state.generation_chosen_ids)
+    if chosen_ids:
+        quality = CAST_SCENE_QUALITY
 
     # The pair's grown-up sheet is drawn FROM the children's one, which by now
     # is the first thing in generation_collected. Drawn from the same words
