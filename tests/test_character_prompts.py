@@ -5,6 +5,7 @@ from colouring_factory.prompts import (
     CAST_FOREGROUND_RULE,
     DETAIL_LEVELS,
     DROPPED_PICTURE_RULE,
+    PORTRAIT_EXPRESSIONS,
     POSE_FREEDOM_RULE,
     FACE_DETAIL_EXEMPTION,
     GENERIC_FACE_REFUSAL,
@@ -664,3 +665,31 @@ def test_a_close_up_from_every_photo_is_described_as_one_face() -> None:
     assert "each cut from one of the 3 photographs after them" in prompt
     assert "take their hair, build and colouring from the 3 photographs" in prompt
 
+def test_the_portrait_asks_for_the_expression_it_is_given() -> None:
+    """Ollie, 2 December 2026: Aria smiles, and none of her three portraits
+    did, because the direction asked for a closed mouth or a small smile."""
+
+    prompt = build_character_portrait_prompt(
+        "Aria", "person", "", expression=PORTRAIT_EXPRESSIONS[0][1]
+    )
+
+    assert PORTRAIT_EXPRESSIONS[0][1] in prompt
+    assert "mouth closed or a small smile" not in prompt
+
+
+def test_the_three_expressions_differ_and_one_is_their_real_smile() -> None:
+    labels = [label for label, _ in PORTRAIT_EXPRESSIONS]
+    sentences = [sentence for _, sentence in PORTRAIT_EXPRESSIONS]
+
+    assert len(set(labels)) == len(set(sentences)) == 3
+    assert "the way they smile in their photographs" in sentences[0]
+
+
+def test_the_portrait_keeps_their_own_face_shape_whatever_their_age() -> None:
+    """All three of Aria's came out round and chubby, a stock toddler face,
+    although the direction already said not to make the face rounder."""
+
+    prompt = build_character_portrait_prompt("Aria", "person", "")
+
+    assert "Children's faces are not all round" in prompt
+    assert "the line of the jaw and the point of the chin" in prompt

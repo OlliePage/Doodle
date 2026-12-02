@@ -29,7 +29,11 @@ from colouring_factory.characters import (
 )
 from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork
-from colouring_factory.prompts import CAST_FOREGROUND_RULE, FACE_DETAIL_EXEMPTION
+from colouring_factory.prompts import (
+    CAST_FOREGROUND_RULE,
+    FACE_DETAIL_EXEMPTION,
+    PORTRAIT_EXPRESSIONS,
+)
 from colouring_factory.storage import load_settings, save_settings
 
 # The default a photo's description resolves to unless a test overrides it.
@@ -2504,3 +2508,29 @@ def test_googles_four_picture_limit_keeps_close_ups_and_photos_both(
     assert calls[0]["reference_images"] == (faces[0], faces[1], photos[0], photos[1])
     assert "The first 2 attached pictures are close-ups" in calls[0]["prompt"]
 
+def test_the_three_choices_ask_for_three_expressions_and_say_which(
+    monkeypatch,
+) -> None:
+    """Ollie, 2 December 2026: none of Aria's three was smiling, and he
+    wanted a choice of expressions to pick from."""
+
+    _three_choices()
+    calls = _numbered_refine(monkeypatch)
+
+    at = _start_adding_aria(_characters_screen())
+
+    assert not at.exception
+    asked = {
+        sentence
+        for _label, sentence in PORTRAIT_EXPRESSIONS
+        for call in calls
+        if sentence in call["prompt"]
+    }
+    assert len(asked) == 3
+    captions = [
+        caption
+        for image in at.get("image")
+        for caption in (img.caption for img in image.proto.imgs)
+        if caption
+    ]
+    assert sorted(captions) == sorted(label for label, _ in PORTRAIT_EXPRESSIONS)

@@ -997,11 +997,30 @@ LIKENESS_DIRECTION = (
     "eyebrows. Keep the hair exactly as the photograph shows it, including its "
     "length, parting, wave and whether it is loose or tied back. Do not make "
     "the eyes larger, the face rounder or the features neater than they are. "
-    "It is not a generic cute child or a stock cartoon face. Give them "
-    "a relaxed, natural expression with the mouth closed or a small smile, "
-    "because scenes take their expression from what is happening. Spend the "
+    # Added 2 December 2026: all three of Aria's portraits came out with a
+    # round, chubby stock-toddler face although the line above was there.
+    "Children's faces are not all round: copy this child's own face shape "
+    "from the photographs, how long it is against how wide, the fullness of "
+    "the cheeks, the line of the jaw and the point of the chin, even when it "
+    "is longer or narrower than a typical face of their age. "
+    "It is not a generic cute child or a stock cartoon face. Spend the "
     "detail on the face and hair and keep their clothes plain: scenes dress "
     "them for the occasion."
+)
+
+# One per portrait drawn for a parent to pick from, so the three differ in
+# expression as well as in likeness (Ollie, 2 December 2026: Aria smiles, and
+# a direction asking for a closed mouth or a small smile drew none of hers
+# smiling). Scenes still take their expression from what is happening, not
+# from the portrait, so the pick sets how the badge looks, not every picture.
+PORTRAIT_EXPRESSIONS = (
+    (
+        "Big smile",
+        "Show them with a big, happy smile, the way they smile in their "
+        "photographs: their own mouth, teeth and eyes when they smile.",
+    ),
+    ("Gentle smile", "Show them with a gentle, warm smile."),
+    ("Relaxed", "Show them with a calm, relaxed look."),
 )
 
 
@@ -1014,6 +1033,7 @@ def build_character_portrait_prompt(
     age_profile: str = "6-9 years",
     photo_count: int = 1,
     close_ups: int = 0,
+    expression: str = PORTRAIT_EXPRESSIONS[1][1],
 ) -> str:
     """The faithful head-and-shoulders portrait a saved character is kept as.
 
@@ -1083,7 +1103,7 @@ def build_character_portrait_prompt(
 
 {likeness_block}
 
-    Likeness direction: {LIKENESS_DIRECTION} {_NOTHING_ADDED}
+    Likeness direction: {LIKENESS_DIRECTION} {expression} {_NOTHING_ADDED}
 
     Visual rules:
 {_spliced(VISUAL_RULES)}
