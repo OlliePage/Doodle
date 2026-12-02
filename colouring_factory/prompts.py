@@ -384,15 +384,27 @@ _KIND_ARTICLES = {
 # is where everybody is alike. A table has no head, but it has the same
 # division: the ring-scarred top, the one replaced leg, the low squat height
 # are where this table stops being a catalogue table. That is what gets pushed.
+# "Seaside caricature" once named the style here, meaning the quick, warm
+# exaggeration of an artist drawing passers-by on a promenade. The model read
+# it as a setting and decorated the sitter to match: a starfish hairclip that
+# was in no photograph turned up in a library portrait and then in every scene
+# copied from it. The style is now named without a place, and anything the
+# picture does not show is ruled out outright.
+_NOTHING_ADDED = (
+    "Draw only what the attached picture shows and add nothing that is not "
+    "in the attached picture: no props, hair clips, jewellery, hats, "
+    "accessories or themed decoration of your own."
+)
+
 OBJECT_CARICATURE_RULE = (
-    "This is a seaside caricature of a thing rather than a person, so find "
+    "This is a caricature of a thing rather than a person, so find "
     "what makes this particular one different from every other one of its kind "
     "and push it far beyond life: a lean, a sag, a wonky leg, a worn corner, a "
     "squat or spindly proportion, whatever is most itself about it. Draw "
     "everything it shares with every other one of its kind small, plain and "
     "quickly. Give it presence and a bit of attitude through proportion, angle "
     "and stance. Warm and affectionate, never mocking. A neat, accurate, "
-    "catalogue drawing is the wrong answer."
+    "catalogue drawing is the wrong answer. " + _NOTHING_ADDED
 )
 
 # The failure this refuses is the one already recorded twice for children: a
@@ -916,12 +928,13 @@ def build_caricature_prompt(
             f"forward.{marks_line}{appearance_line}"
         )
         direction_block = (
-            "    Caricature direction: this is a seaside caricature, so exaggerate "
-            "boldly and comically. Draw the head much larger than the body. Push "
-            "the two or three most distinctive features far beyond life while "
-            "keeping them unmistakably recognisable. Warm and affectionate, never "
-            "unkind or ugly. A polite, accurate, flattering portrait is the wrong "
-            "answer."
+            "    Caricature direction: draw this the way a street caricature "
+            "artist draws a passer-by, so exaggerate boldly and comically. Draw "
+            "the head much larger than the body. Push the two or three most "
+            "distinctive features far beyond life while keeping them "
+            "unmistakably recognisable. Warm and affectionate, never unkind or "
+            "ugly. A polite, accurate, flattering portrait is the wrong answer. "
+            + _NOTHING_ADDED
         )
         framing_block = _spliced(BADGE_CORNERS_RULE)
 
