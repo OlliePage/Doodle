@@ -1009,19 +1009,39 @@ LIKENESS_DIRECTION = (
 )
 
 # One per portrait drawn for a parent to pick from, so the three differ in
-# expression as well as in likeness (Ollie, 2 December 2026: Aria smiles, and
-# a direction asking for a closed mouth or a small smile drew none of hers
-# smiling). Scenes still take their expression from what is happening, not
-# from the portrait, so the pick sets how the badge looks, not every picture.
+# expression as well as in likeness. Scenes still take their expression from
+# what is happening, not from the portrait, so the pick sets how the badge
+# looks, not every picture.
+#
+# Ollie, 2 December 2026, twice. First: none of Aria's smiled, under a
+# direction asking for a closed mouth or a small smile. Then, of Naomi's "Big
+# smile", "Gentle smile" and "Relaxed": the same toothy grin three times, "it's
+# subtle and could be more ambitious". Mild words lose to smiling photographs,
+# so each expression is described by what the face physically does, and the
+# three are far apart.
 PORTRAIT_EXPRESSIONS = (
     (
-        "Big smile",
-        "Show them with a big, happy smile, the way they smile in their "
-        "photographs: their own mouth, teeth and eyes when they smile.",
+        "Laughing",
+        "Laughing out loud: mouth wide open with the teeth showing, eyes "
+        "squeezed into happy crescents, cheeks pushed right up, head tipped "
+        "a little back.",
     ),
-    ("Gentle smile", "Show them with a gentle, warm smile."),
-    ("Relaxed", "Show them with a calm, relaxed look."),
+    (
+        "Cheeky",
+        "A cheeky, mischievous grin: a lopsided smile with one corner of the "
+        "mouth higher than the other, one eyebrow raised, eyes glancing to "
+        "the side as if planning a trick.",
+    ),
+    (
+        "Amazed",
+        "Amazed and delighted: eyes wide open, eyebrows raised high, mouth "
+        "open in a small round 'oh', as if they have just seen something "
+        "wonderful.",
+    ),
 )
+
+# For a single portrait, such as a redraw, where there is no choice to offer.
+DEFAULT_PORTRAIT_EXPRESSION = "A warm, natural smile."
 
 
 def build_character_portrait_prompt(
@@ -1033,7 +1053,7 @@ def build_character_portrait_prompt(
     age_profile: str = "6-9 years",
     photo_count: int = 1,
     close_ups: int = 0,
-    expression: str = PORTRAIT_EXPRESSIONS[1][1],
+    expression: str = DEFAULT_PORTRAIT_EXPRESSION,
 ) -> str:
     """The faithful head-and-shoulders portrait a saved character is kept as.
 
@@ -1103,7 +1123,9 @@ def build_character_portrait_prompt(
 
 {likeness_block}
 
-    Likeness direction: {LIKENESS_DIRECTION} {expression} {_NOTHING_ADDED}
+    Likeness direction: {LIKENESS_DIRECTION} {_NOTHING_ADDED}
+
+    Expression: {expression} This is the one way the portrait should differ from the photographs. Make the expression bold and unmistakable, moving the mouth, eyes, eyebrows and cheeks as far as it needs, even if they never pull this face in the photographs; the face shape, the features and the hair stay their own.
 
     Visual rules:
 {_spliced(VISUAL_RULES)}

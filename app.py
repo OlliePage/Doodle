@@ -123,6 +123,7 @@ from colouring_factory.providers import (
 from colouring_factory.prompts import (
     STYLE_PRESETS,
     build_caricature_prompt,
+    DEFAULT_PORTRAIT_EXPRESSION,
     PORTRAIT_EXPRESSIONS,
     build_character_portrait_prompt,
     build_paired_sheet_prompt,
@@ -158,6 +159,7 @@ from colouring_factory.storage import (
 # black/white pass then breaks into a dotted line. Medium produces fewer of
 # those strokes in the first place.
 DEFAULT_QUALITY = "medium"
+PORTRAIT_QUALITY = "high"
 
 
 def _drawing_already_in_flight(flag_key: str) -> bool:
@@ -3270,11 +3272,14 @@ def _draw_character_portraits(
             reference_images=faces + photos,
             model=_model_for(provider_id, spec, settings),
             size=spec.square_size,
-            quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
+            # A portrait is drawn once and copied into every picture after
+            # it, so it always gets the most careful drawing (Ollie, 2
+            # December 2026, asking for more effort on the expressions).
+            quality=PORTRAIT_QUALITY,
         )
 
     if count <= 1:
-        return [("", refine_with_provider(**request(PORTRAIT_EXPRESSIONS[1][1])))]
+        return [("", refine_with_provider(**request(DEFAULT_PORTRAIT_EXPRESSION)))]
     expressions = [
         PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)] for index in range(count)
     ]
