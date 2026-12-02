@@ -15,11 +15,13 @@ from colouring_factory.characters import (
     list_characters,
     load_character,
     load_character_image,
+    load_character_photos,
     load_character_portrait,
     resolve_cast,
     save_character,
     toggle_chosen,
     update_character,
+    update_character_photos,
     update_character_portrait,
 )
 
@@ -477,3 +479,81 @@ def test_toggle_chosen_unticking_an_id_not_present_is_a_no_op() -> None:
 
 def test_toggle_chosen_preserves_the_order_of_untouched_ids() -> None:
     assert toggle_chosen(["a", "b", "c"], "b", ticked=True) == ["a", "b", "c"]
+
+
+SECOND = b"\x89PNG\r\n\x1a\n" + b"second photo"
+THIRD = b"\x89PNG\r\n\x1a\n" + b"third photo"
+
+
+def test_every_photo_comes_back_in_the_order_it_was_given() -> None:
+    """Several photos are only worth having if the portrait sees all of them,
+    and the first stays first: it is the one every older reader of
+    photo.png already uses."""
+
+    character_id = save_character(
+        photo=PHOTO,
+        extra_photos=(SECOND, THIRD),
+        portrait=PORTRAIT,
+        name="Naomi",
+        kind="person",
+        marks="",
+    )
+
+    assert load_character_photos(character_id) == (PHOTO, SECOND, THIRD)
+    assert load_character_image(character_id, portrait=False) == PHOTO
+
+
+def test_a_character_saved_with_one_photo_reads_as_one_photo() -> None:
+    """Aria, Naomi and Ollie were saved before there could be more than one,
+    and must keep working with no migration."""
+
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks=""
+    )
+
+    assert load_character_photos(character_id) == (PHOTO,)
+
+
+def test_a_fourth_photo_is_refused() -> None:
+    with pytest.raises(ValueError):
+        save_character(
+            photo=PHOTO,
+            extra_photos=(SECOND, THIRD, THIRD),
+            portrait=PORTRAIT,
+            name="Naomi",
+            kind="person",
+            marks="",
+        )
+
+
+def test_changing_the_photos_replaces_the_whole_set() -> None:
+    """Going from three photos to two must not leave the old third behind to
+    creep back into the next portrait."""
+
+    character_id = save_character(
+        photo=PHOTO,
+        extra_photos=(SECOND, THIRD),
+        portrait=PORTRAIT,
+        name="Naomi",
+        kind="person",
+        marks="",
+    )
+    new_first = b"\x89PNG\r\n\x1a\n" + b"full size"
+
+    update_character_photos(character_id, (new_first, SECOND))
+
+    assert load_character_photos(character_id) == (new_first, SECOND)
+    assert load_character(character_id).name == "Naomi"
+    assert load_character_image(character_id, portrait=True) == PORTRAIT
+
+
+def test_changing_to_no_photos_or_too_many_is_refused() -> None:
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks=""
+    )
+
+    with pytest.raises(ValueError):
+        update_character_photos(character_id, ())
+    with pytest.raises(ValueError):
+        update_character_photos(character_id, (PHOTO, SECOND, THIRD, THIRD))
+    assert load_character_photos(character_id) == (PHOTO,)

@@ -6,7 +6,11 @@ import pytest
 from PIL import Image
 from PIL.TiffImagePlugin import IFDRational
 
-from colouring_factory.photos import prepare_photo
+from colouring_factory.photos import (
+    SMALL_PHOTO_EDGE_PX,
+    photo_size,
+    prepare_photo,
+)
 
 # Recognisable stand-in for a real colour profile — an iPhone photo carries a
 # genuine Display P3 profile of its own, but the content does not matter here,
@@ -226,3 +230,16 @@ def test_a_heic_photograph_can_be_read() -> None:
     pillow_heif.from_pillow(source).save(buffer, format="HEIF", quality=60)
     prepared = prepare_photo(buffer.getvalue())
     assert Image.open(BytesIO(prepared)).size == (120, 80)
+
+
+def test_a_photo_the_size_of_the_saved_ones_counts_as_small() -> None:
+    """Aria, Naomi and Ollie were all saved from photos 480 to 640 pixels
+    across, which left Naomi's face about 80 pixels wide."""
+
+    buffer = BytesIO()
+    Image.new("RGB", (480, 640), (200, 180, 160)).save(buffer, format="JPEG")
+    assert max(photo_size(buffer.getvalue())) < SMALL_PHOTO_EDGE_PX
+
+
+def test_an_unreadable_photo_has_no_size() -> None:
+    assert photo_size(b"not a picture") is None

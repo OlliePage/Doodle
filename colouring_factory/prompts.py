@@ -885,6 +885,7 @@ def build_caricature_prompt(
     appearance: str = "",
     *,
     age_profile: str = "6-9 years",
+    photo_count: int = 1,
 ) -> str:
     """A head-and-shoulders caricature, composed for a round badge.
 
@@ -931,11 +932,23 @@ def build_caricature_prompt(
         direction_block = f"    Caricature direction: {OBJECT_CARICATURE_RULE}"
         framing_block = _spliced(OBJECT_FRAMING_RULE)
     else:
-        subject_line = (
-            f"    Subject: a good-natured caricature of {name}, the {subject} in "
-            f"the attached picture, head and shoulders only, facing "
-            f"forward.{marks_line}{appearance_line}"
-        )
+        if photo_count > 1:
+            # Several photos are one subject seen several times. Said outright,
+            # or the model may draw a group, or copy only the first photo.
+            subject_line = (
+                f"    Subject: a good-natured caricature of {name}, head and "
+                f"shoulders only, facing forward. The {photo_count} attached "
+                f"photographs all show {name}, from different angles or on "
+                f"different days: combine them into one likeness of this one "
+                f"{subject}, trusting what they agree on."
+                f"{marks_line}{appearance_line}"
+            )
+        else:
+            subject_line = (
+                f"    Subject: a good-natured caricature of {name}, the {subject} "
+                f"in the attached picture, head and shoulders only, facing "
+                f"forward.{marks_line}{appearance_line}"
+            )
         direction_block = (
             "    Caricature direction: draw this the way a street caricature "
             "artist draws a passer-by, so exaggerate boldly and comically. Draw "

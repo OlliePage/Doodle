@@ -214,6 +214,19 @@ def test_a_caricature_names_a_way_of_drawing_and_no_place(kind: str) -> None:
     assert "add nothing that is not in the attached picture" in prompt
 
 
+def test_several_photos_are_called_one_person_to_combine() -> None:
+    """Three photos of Naomi must make one Naomi drawn from all three, not a
+    picture of three girls and not a copy of whichever came first."""
+
+    one = build_caricature_prompt("Naomi", "person", "")
+    several = build_caricature_prompt("Naomi", "person", "", photo_count=3)
+
+    assert "the person in the attached picture" in one
+    assert "all show Naomi" in several
+    assert "combine" in several
+    assert "the person in the attached picture," not in several
+
+
 def test_a_toy_and_a_named_character_get_different_prompts() -> None:
     """FB-13: "A toy" and "Something else" used to produce byte-identical
     prompts, and characters.py's own comment claimed a toy got its own
