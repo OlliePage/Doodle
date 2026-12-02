@@ -200,6 +200,20 @@ def test_a_caricature_refuses_the_corners_and_asks_for_exaggeration() -> None:
     assert "wrong answer" in prompt
 
 
+@pytest.mark.parametrize("kind", ["person", "toy", "character", "object"])
+def test_a_caricature_names_a_way_of_drawing_and_no_place(kind: str) -> None:
+    """ "Seaside caricature" was written for the people building this, to name
+    the street artist's style. The model took it as a setting: a starfish
+    hairclip that was in no photograph appeared in a library portrait, and
+    from there in every scene drawn from it."""
+
+    prompt = build_caricature_prompt("Ida", kind, "Curly hair.").lower()
+
+    for word in ("seaside", "beach", "sea ", "shell", "starfish"):
+        assert word not in prompt, f"{word!r} still invites a seaside prop"
+    assert "add nothing that is not in the attached picture" in prompt
+
+
 def test_a_toy_and_a_named_character_get_different_prompts() -> None:
     """FB-13: "A toy" and "Something else" used to produce byte-identical
     prompts, and characters.py's own comment claimed a toy got its own

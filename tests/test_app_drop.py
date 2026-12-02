@@ -607,7 +607,7 @@ def test_a_caricature_draws_one_square_picture_from_the_dropped_photo(
     )
     assert at.session_state["dropped_picture"] in seen["reference_images"]
     assert seen["size"] == get_provider("openai").square_size
-    assert "seaside caricature of a thing rather than a person" in seen["prompt"]
+    assert "caricature of a thing rather than a person" in seen["prompt"]
     assert (
         "Do not give it eyes, a mouth or a face it does not already have"
         in (seen["prompt"])
