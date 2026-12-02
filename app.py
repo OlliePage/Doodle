@@ -7,6 +7,7 @@ import random
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -3080,24 +3081,45 @@ def _warn_small_photos(uploads) -> None:
             )
 
 
-def _draw_character_portrait(
+def _portrait_choice_count() -> int:
+    """How many portraits to draw for a parent to pick from.
+
+    Three by default (Ollie, 2 December 2026): each drawing varies, and only
+    the parent can judge which one looks like their child. At one the screen
+    draws and saves straight away, as it did before.
+    """
+
+    try:
+        count = int(load_settings().get("character_portrait_choices", 3))
+    except (TypeError, ValueError):
+        count = 3
+    return min(max(count, 1), 4)
+
+
+def _draw_character_portraits(
     photos: tuple[bytes, ...],
     name: str,
     kind: str,
     marks: str,
     appearance: str = "",
-) -> GeneratedArtwork:
-    """Draw a character's faithful portrait from up to three photographs.
+    *,
+    count: int = 1,
+) -> list[GeneratedArtwork]:
+    """Draw a character's faithful portrait from up to three photographs,
+    `count` times at once so a choice of three takes as long as one.
 
     Uses the provider's square size, not its portrait size: a portrait is
     nothing but a face, and a face is the most badge-shaped thing Doodle draws.
+    The request is built here, on the script's own thread, because it reads
+    the session; only the provider calls go to the pool. Whatever succeeds is
+    offered, and only when every one fails is the first failure raised.
     """
 
     provider_id = _active_provider_id()
     spec = get_provider(provider_id)
     api_key, _source = _provider_key(provider_id)
     settings = load_settings()
-    return refine_with_provider(
+    request = dict(
         provider_id=provider_id,
         api_key=api_key,
         prompt=build_character_portrait_prompt(
@@ -3108,6 +3130,146 @@ def _draw_character_portrait(
         size=spec.square_size,
         quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
     )
+    if count <= 1:
+        return [refine_with_provider(**request)]
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        futures = [pool.submit(refine_with_provider, **request) for _ in range(count)]
+    drawn: list[GeneratedArtwork] = []
+    failures: list[GeneratorError] = []
+    for future in futures:
+        try:
+            drawn.append(future.result())
+        except GeneratorError as exc:
+            failures.append(exc)
+    if not drawn:
+        raise failures[0]
+    return drawn
+
+
+def _save_new_character(pending: dict, portrait: bytes) -> None:
+    save_character(
+        photo=pending["photos"][0],
+        extra_photos=pending["photos"][1:],
+        portrait=portrait,
+        name=pending["name"],
+        kind=pending["kind"],
+        marks=pending["marks"],
+        appearance=pending["appearance"],
+        **pending["details"],
+    )
+    # Adding someone to the cast is its own action, not a doodle in
+    # disguise: stay here, naming who was added, rather than jump to a
+    # screen headed "Your Doodle is ready" for a picture with no scene.
+    st.session_state.character_notice = f"{pending['name']} is in your characters now."
+    if pending.get("duplicate"):
+        st.session_state.character_duplicate_notice = (
+            f'Another character is already named "{pending["name"]}". Doodle '
+            "keeps both — their photograph is what tells them apart in "
+            "the picker."
+        )
+
+
+def _use_portrait(pending: dict, portrait: bytes) -> None:
+    """Save the chosen portrait: a new character, or a redraw's replacement."""
+
+    if pending["target"]:
+        update_character_portrait(pending["target"], portrait)
+        # A repair to the cast, like "Save changes" beside it, not a doodle:
+        # stay here, naming who was redrawn.
+        st.session_state.character_notice = (
+            f"{pending['name']}'s portrait has been redrawn."
+        )
+    else:
+        _save_new_character(pending, portrait)
+
+
+def _offer_or_use_portraits(pending: dict, artworks: list[GeneratedArtwork]) -> None:
+    if len(artworks) == 1:
+        _use_portrait(pending, artworks[0].image_bytes)
+    else:
+        st.session_state.portrait_choices = {
+            **pending,
+            "candidates": [artwork.image_bytes for artwork in artworks],
+        }
+    st.rerun()
+
+
+def _render_portrait_choices() -> bool:
+    """The portraits drawn for one character, side by side, to pick from.
+
+    Shown instead of the rest of the screen until a portrait is chosen or the
+    choice cancelled, so nothing else can be pressed with three paid drawings
+    waiting. Returns whether it was shown.
+    """
+
+    pending = st.session_state.get("portrait_choices")
+    if not pending:
+        return False
+
+    candidates = pending["candidates"]
+    st.subheader(f"Which one looks most like {pending['name']}?")
+    st.caption(
+        "Every picture they appear in copies their face from the one you "
+        "pick, so choose the closest likeness."
+    )
+    for index, (column, candidate) in enumerate(
+        zip(st.columns(len(candidates)), candidates)
+    ):
+        with column:
+            st.image(candidate, width="stretch")
+            if st.button(
+                "Use this one",
+                key=f"pick_portrait_{index}",
+                width="stretch",
+                type="primary",
+            ):
+                st.session_state.portrait_choices = None
+                _use_portrait(pending, candidate)
+                st.rerun()
+
+    more_col, cancel_col = st.columns(2)
+    with more_col:
+        if st.button(
+            f"Draw {len(candidates)} more",
+            key="draw_more_portraits",
+            width="stretch",
+            icon=":material/refresh:",
+            help=f"Costs {len(candidates)} generations.",
+        ) and not _drawing_already_in_flight("busy_more_portraits"):
+            try:
+                with _mark_in_flight("busy_more_portraits"):
+                    with st.spinner(f"Drawing {pending['name']} again…"):
+                        artworks = _draw_character_portraits(
+                            pending["photos"],
+                            pending["name"],
+                            pending["kind"],
+                            pending["brief"],
+                            pending["appearance"],
+                            count=len(candidates),
+                        )
+            except GeneratorError as exc:
+                _show_guidance(exc.code, detail=str(exc))
+            else:
+                st.session_state.portrait_choices = {
+                    **pending,
+                    "candidates": [artwork.image_bytes for artwork in artworks],
+                }
+                st.rerun()
+    with cancel_col:
+        if st.button(
+            "Cancel",
+            key="cancel_portrait_choice",
+            width="stretch",
+            icon=":material/close:",
+            help=(
+                "Keeps their old portrait"
+                if pending["target"]
+                else "Saves nothing, so they are not added"
+            ),
+        ):
+            st.session_state.portrait_choices = None
+            st.rerun()
+    return True
 
 
 def _draw_character_caricature_as_doodle(character) -> None:
@@ -3195,6 +3357,8 @@ def _render_characters_screen() -> None:
     if st.session_state.get("character_duplicate_notice"):
         st.info(st.session_state.character_duplicate_notice, icon=":material/info:")
         st.session_state.character_duplicate_notice = ""
+    if _render_portrait_choices():
+        return
 
     provider_id = _active_provider_id()
     spec = get_provider(provider_id)
@@ -3483,36 +3647,36 @@ def _render_characters_screen() -> None:
                             icon=":material/auto_awesome:",
                             disabled=not can_redraw,
                             help=(
-                                "Draws a fresh portrait from the photos "
-                                "already on file. Costs one generation."
+                                "Draws fresh portraits from the photos "
+                                "already on file for you to choose from. "
+                                "Costs one generation each."
                             ),
                         ) and not _drawing_already_in_flight(redraw_busy_key):
+                            pending = {
+                                "target": character.id,
+                                "name": character.name,
+                                "kind": character.kind,
+                                "brief": character_brief(character),
+                                "appearance": character.appearance,
+                            }
                             try:
-                                stored_photos = load_character_photos(character.id)
+                                pending["photos"] = load_character_photos(
+                                    character.id
+                                )
                                 with _mark_in_flight(redraw_busy_key):
                                     with st.spinner(f"Redrawing {character.name}…"):
-                                        new_portrait = _draw_character_portrait(
-                                            stored_photos,
+                                        artworks = _draw_character_portraits(
+                                            pending["photos"],
                                             character.name,
                                             character.kind,
-                                            character_brief(character),
+                                            pending["brief"],
                                             character.appearance,
+                                            count=_portrait_choice_count(),
                                         )
                             except GeneratorError as exc:
                                 _show_guidance(exc.code, detail=str(exc))
                             else:
-                                update_character_portrait(
-                                    character.id, new_portrait.image_bytes
-                                )
-                                # A repair to the cast, like "Save changes"
-                                # beside it, not a doodle: stay here, naming
-                                # who was redrawn, rather than jump to the
-                                # result screen as if a fresh idea had been
-                                # drawn.
-                                st.session_state.character_notice = (
-                                    f"{character.name}'s portrait has been redrawn."
-                                )
-                                st.rerun()
+                                _offer_or_use_portraits(pending, artworks)
 
     st.divider()
     st.subheader("Add a character")
@@ -3631,8 +3795,9 @@ def _render_characters_screen() -> None:
         width="stretch",
         icon=":material/auto_awesome:",
         help=(
-            "Draws their portrait and saves them to your cast. Costs one "
-            "generation, plus one short text description from their photo."
+            "Draws portraits of them for you to choose from, then saves them "
+            "to your cast. Costs one generation per portrait, plus one short "
+            "text description from their photos."
         ),
     ):
         if _drawing_already_in_flight("busy_add_character"):
@@ -3661,15 +3826,27 @@ def _render_characters_screen() -> None:
         is_duplicate_name = typed_name.casefold() in {
             existing.name.casefold() for existing in characters
         }
+        pending = {
+            "target": "",
+            "name": typed_name,
+            "kind": kind,
+            "marks": marks,
+            "appearance": appearance,
+            "details": details,
+            "brief": compose_brief(typed_name, marks, **details),
+            "photos": photos,
+            "duplicate": is_duplicate_name,
+        }
         try:
             with _mark_in_flight("busy_add_character"):
                 with st.spinner(f"Drawing {typed_name}…"):
-                    artwork = _draw_character_portrait(
+                    artworks = _draw_character_portraits(
                         photos,
                         typed_name,
                         kind,
-                        compose_brief(typed_name, marks, **details),
+                        pending["brief"],
                         appearance,
+                        count=_portrait_choice_count(),
                     )
         except GeneratorError as exc:
             # Nothing is saved on a decline: a character with no portrait must
@@ -3677,27 +3854,7 @@ def _render_characters_screen() -> None:
             _show_guidance(exc.code, detail=str(exc))
             return
 
-        save_character(
-            photo=photos[0],
-            extra_photos=photos[1:],
-            portrait=artwork.image_bytes,
-            name=typed_name,
-            kind=kind,
-            marks=marks,
-            appearance=appearance,
-            **details,
-        )
-        # Adding someone to the cast is its own action, not a doodle in
-        # disguise: stay here, naming who was added, rather than jump to a
-        # screen headed "Your Doodle is ready" for a picture with no scene.
-        st.session_state.character_notice = f"{typed_name} is in your characters now."
-        if is_duplicate_name:
-            st.session_state.character_duplicate_notice = (
-                f'Another character is already named "{typed_name}". Doodle '
-                "keeps both — their photograph is what tells them apart in "
-                "the picker."
-            )
-        st.rerun()
+        _offer_or_use_portraits(pending, artworks)
 
 
 def _render_refine_controls(*, key_prefix: str) -> None:
