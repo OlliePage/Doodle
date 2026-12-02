@@ -2013,8 +2013,12 @@ def test_every_chosen_photo_is_shown_as_used() -> None:
     at.run()
 
     assert not at.exception
-    assert [i for i in at.get("image") if len(i.proto.imgs) == 3]
-    assert "All of these are used for the drawing." in _captions(at)
+    shown = at.get("image")
+    assert sum(len(i.proto.imgs) for i in shown) == 3
+    captions = _captions(at)
+    assert "All of these are used for the drawing." in captions
+    assert "up to 1,536 pixels" in captions
+    assert "cut from the full-size original" in captions
 
 
 def test_small_photos_get_a_quiet_note_and_no_warning() -> None:
@@ -2324,7 +2328,10 @@ def test_the_portrait_is_drawn_from_a_close_up_of_the_face(monkeypatch) -> None:
     at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
     at.text_input(key="character_name").set_value("Aria").run()
 
-    assert asked == [BIG_FRONT], "the head was not looked for in the full-size photo"
+    # Measured on the shrunk copy, which is all the box needs: a 34 MB phone
+    # PNG is not sent whole just to be measured.
+    (measured,) = asked
+    assert max(_size(measured)) == 1536
     at = _press(at, label="Draw them")
 
     assert not at.exception
