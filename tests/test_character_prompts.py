@@ -638,3 +638,18 @@ def test_the_pose_rule_still_refuses_the_nodding_doll() -> None:
     assert "doll rather" in POSE_FREEDOM_RULE
     prompt = build_character_scene_prompt("having a picnic", [], dropped_appearance="")
     assert POSE_FREEDOM_RULE in prompt
+def test_a_portrait_with_a_close_up_takes_the_face_from_it() -> None:
+    """The close-up is attached first. Without saying so, the model could
+    treat it as a second person, or draw only a floating head."""
+
+    prompt = build_character_portrait_prompt(
+        "Naomi", "person", "", photo_count=2, close_up=True
+    )
+
+    assert "first attached picture is a close-up of Naomi's face" in prompt
+    assert "the 2 photographs after it" in prompt
+    assert "take their hair, build and colouring from the 2 photographs" in prompt
+
+
+def test_a_portrait_without_a_close_up_does_not_mention_one() -> None:
+    assert "close-up" not in build_character_portrait_prompt("Naomi", "person", "")

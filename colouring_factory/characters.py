@@ -145,6 +145,18 @@ def _sweep_stray_saves(root: Path) -> None:
 MAX_PHOTOS = 3
 
 
+# A head-and-shoulders crop of the first photo, cut from the full-size
+# original before it was shrunk, so a portrait can copy the face from more
+# pixels than the whole photo gives it. Optional: a character added before
+# it existed, or whose head was not found, has none.
+_FACE_NAME = "face.png"
+
+
+def load_character_face(character_id: str) -> bytes | None:
+    path = _folder_for(character_id) / _FACE_NAME
+    return path.read_bytes() if path.exists() else None
+
+
 def _extra_photo_name(position: int) -> str:
     return f"photo-{position}.png"
 
@@ -170,6 +182,7 @@ def save_character(
     usually: str = "",
     never: str = "",
     other: str = "",
+    face: bytes | None = None,
 ) -> str:
     name = name.strip()
     if not name:
@@ -194,6 +207,8 @@ def save_character(
         for position, extra in enumerate(extra_photos, start=2):
             (staging / _extra_photo_name(position)).write_bytes(extra)
         (staging / "portrait.png").write_bytes(portrait)
+        if face:
+            (staging / _FACE_NAME).write_bytes(face)
         (staging / "character.json").write_text(
             json.dumps(
                 {
@@ -390,7 +405,9 @@ def load_character_photos(character_id: str) -> tuple[bytes, ...]:
     return tuple(photos)
 
 
-def update_character_photos(character_id: str, photos: Sequence[bytes]) -> None:
+def update_character_photos(
+    character_id: str, photos: Sequence[bytes], *, face: bytes | None = None
+) -> None:
     """Replace a character's photos as a set, leaving the portrait and words
     alone: a better photo is a reason to redraw, which stays its own step."""
 
@@ -409,6 +426,11 @@ def update_character_photos(character_id: str, photos: Sequence[bytes]) -> None:
     # back into the next portrait.
     for name in names[len(photos) :]:
         (folder / name).unlink(missing_ok=True)
+    # The close-up belongs to the old first photo, so it goes with it.
+    if face:
+        (folder / _FACE_NAME).write_bytes(face)
+    else:
+        (folder / _FACE_NAME).unlink(missing_ok=True)
 
 
 def character_portrait_mtime(character_id: str) -> int:

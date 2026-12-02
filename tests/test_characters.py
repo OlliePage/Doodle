@@ -14,6 +14,7 @@ from colouring_factory.characters import (
     delete_character,
     list_characters,
     load_character,
+    load_character_face,
     load_character_image,
     load_character_photos,
     load_character_portrait,
@@ -633,3 +634,35 @@ def test_editing_keeps_the_description_fields() -> None:
 
     aria = load_character(character_id)
     assert (aria.age, aria.never) == ("3", "A fringe")
+FACE = b"\x89PNG\r\n\x1a\n" + b"close-up bytes"
+
+
+def test_a_face_close_up_is_kept_with_the_character() -> None:
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks="", face=FACE
+    )
+
+    assert load_character_face(character_id) == FACE
+
+
+def test_a_character_without_a_close_up_has_none() -> None:
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks=""
+    )
+
+    assert load_character_face(character_id) is None
+
+
+def test_changing_the_photos_replaces_or_drops_the_close_up() -> None:
+    """A close-up of the old photo must not outlive it, or the next redraw
+    would take the face from a photo that has been replaced."""
+
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks="", face=FACE
+    )
+
+    update_character_photos(character_id, [PHOTO], face=b"\x89PNG new close-up")
+    assert load_character_face(character_id) == b"\x89PNG new close-up"
+
+    update_character_photos(character_id, [PHOTO])
+    assert load_character_face(character_id) is None
