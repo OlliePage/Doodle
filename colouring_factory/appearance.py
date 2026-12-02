@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Sequence
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -23,45 +25,62 @@ _APPEARANCE_INSTRUCTION = (
     "with only the description, nothing else."
 )
 
+# Read before the instruction above when there is more than one photo, so the
+# model treats them as one subject seen several times rather than describing
+# the first and ignoring the rest, or describing three different people.
+_SEVERAL_PHOTOS_NOTE = (
+    "The attached photographs all show the same person or thing, from different "
+    "angles or on different days. Describe that one subject, trusting what the "
+    "photographs agree on. "
+)
 
-def _openai_vision_text(model: str, api_key: str, photo: bytes) -> str:
+
+def _instruction(photo_count: int) -> str:
+    if photo_count > 1:
+        return _SEVERAL_PHOTOS_NOTE + _APPEARANCE_INSTRUCTION.replace(
+            "the attached photograph", "them"
+        )
+    return _APPEARANCE_INSTRUCTION
+
+
+def _openai_vision_text(model: str, api_key: str, photos: Sequence[bytes]) -> str:
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, timeout=60.0, max_retries=1)
-    encoded = base64.b64encode(photo).decode("ascii")
+    content: list[dict[str, Any]] = [
+        {"type": "text", "text": _instruction(len(photos))}
+    ]
+    for photo in photos:
+        encoded = base64.b64encode(photo).decode("ascii")
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:{mime_for(photo)};base64,{encoded}"},
+            }
+        )
     completion = client.chat.completions.create(
         model=model,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": _APPEARANCE_INSTRUCTION},
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_for(photo)};base64,{encoded}"
-                        },
-                    },
-                ],
-            }
-        ],
+        messages=[{"role": "user", "content": content}],
     )
     return str(completion.choices[0].message.content or "")
 
 
-def _google_vision_text(model: str, api_key: str, photo: bytes) -> str:
+def _google_vision_text(model: str, api_key: str, photos: Sequence[bytes]) -> str:
     # The same endpoint and input shape refine_with_google already sends: a
     # text block followed by an image block, rather than the plain string
     # _google_text uses when there is no picture to attach.
     body = {
         "model": model,
         "input": [
-            {"type": "text", "text": _APPEARANCE_INSTRUCTION},
-            {
-                "type": "image",
-                "mime_type": mime_for(photo),
-                "data": base64.b64encode(photo).decode("ascii"),
-            },
+            {"type": "text", "text": _instruction(len(photos))},
+            *(
+                {
+                    "type": "image",
+                    "mime_type": mime_for(photo),
+                    "data": base64.b64encode(photo).decode("ascii"),
+                }
+                for photo in photos
+            ),
         ],
     }
     request = Request(
@@ -83,7 +102,13 @@ def _google_vision_text(model: str, api_key: str, photo: bytes) -> str:
     return ""
 
 
-def describe_appearance(photo: bytes, *, provider_id: str, api_key: str) -> str:
+def describe_appearance(
+    photo: bytes,
+    *,
+    provider_id: str,
+    api_key: str,
+    more_photos: Sequence[bytes] = (),
+) -> str:
     """Ask the connected provider what this person or thing actually looks like.
 
     One call, made when a character is added, so the colouring a photograph
@@ -93,8 +118,9 @@ def describe_appearance(photo: bytes, *, provider_id: str, api_key: str) -> str:
     it for scene planning, rather than being asked and failing lower down.
     """
 
-    if not photo:
+    if not photo or not all(more_photos):
         raise ValueError("A photograph is required.")
+    photos = (photo, *more_photos)
 
     spec = get_provider(provider_id)
     if not spec.text_model:
@@ -104,9 +130,9 @@ def describe_appearance(photo: bytes, *, provider_id: str, api_key: str) -> str:
 
     try:
         if spec.id == "google":
-            reply = _google_vision_text(spec.text_model, api_key.strip(), photo)
+            reply = _google_vision_text(spec.text_model, api_key.strip(), photos)
         else:
-            reply = _openai_vision_text(spec.text_model, api_key.strip(), photo)
+            reply = _openai_vision_text(spec.text_model, api_key.strip(), photos)
     except GeneratorError:
         raise
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:

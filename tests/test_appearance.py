@@ -121,3 +121,31 @@ def test_an_empty_reply_is_treated_as_a_failure(monkeypatch) -> None:
     with pytest.raises(GeneratorError) as excinfo:
         appearance.describe_appearance(PHOTO, provider_id="google", api_key="AIza-test")
     assert excinfo.value.code == "appearance_failed"
+
+
+def test_every_photo_is_sent_and_called_the_same_person(monkeypatch) -> None:
+    """Two or three photos are only better than one if the description reads
+    them all as one person, rather than describing the first and ignoring the
+    rest, or describing three different people."""
+
+    captured = {}
+
+    def fake_urlopen(request, timeout=None):
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return _google_reply("Brown eyes, wavy dark-brown hair.")
+
+    monkeypatch.setattr(appearance, "urlopen", fake_urlopen)
+    second = PHOTO + b" second"
+    third = PHOTO + b" third"
+
+    appearance.describe_appearance(
+        PHOTO,
+        provider_id="google",
+        api_key="AIza-test",
+        more_photos=(second, third),
+    )
+
+    blocks = captured["body"]["input"]
+    assert sum(block.get("type") == "image" for block in blocks) == 3
+    instruction = blocks[0]["text"]
+    assert "all show the same" in instruction
