@@ -682,7 +682,6 @@ def test_the_three_expressions_differ_and_one_is_their_real_smile() -> None:
     sentences = [sentence for _, sentence in PORTRAIT_EXPRESSIONS]
 
     assert len(set(labels)) == len(set(sentences)) == 3
-    assert "the way they smile in their photographs" in sentences[0]
 
 
 def test_the_portrait_keeps_their_own_face_shape_whatever_their_age() -> None:
@@ -693,3 +692,20 @@ def test_the_portrait_keeps_their_own_face_shape_whatever_their_age() -> None:
 
     assert "Children's faces are not all round" in prompt
     assert "the line of the jaw and the point of the chin" in prompt
+
+
+def test_the_expression_is_its_own_instruction_and_allowed_to_be_bold() -> None:
+    """Ollie, 2 December 2026, of Naomi's three: the same toothy grin each
+    time, "subtle and could be more ambitious". Tucked inside the likeness
+    direction, which says to copy the photographs, the expression lost to
+    them."""
+
+    prompt = build_character_portrait_prompt(
+        "Naomi", "person", "", expression=PORTRAIT_EXPRESSIONS[2][1]
+    )
+
+    expression_line = next(
+        line for line in prompt.splitlines() if line.startswith("Expression:")
+    )
+    assert PORTRAIT_EXPRESSIONS[2][1] in expression_line
+    assert "even if they never pull this face in the photographs" in expression_line
