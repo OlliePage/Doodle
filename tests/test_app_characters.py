@@ -8,6 +8,7 @@ tests do not use all of them, ready for whatever else joins the cast.
 
 from __future__ import annotations
 
+import threading
 from io import BytesIO
 from pathlib import Path
 
@@ -73,6 +74,9 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(
         appearance, "describe_appearance", lambda *a, **k: DRAFT_APPEARANCE
     )
+    # One portrait per drawing, the behaviour every test here was written
+    # for. Choosing from several is tested on its own, with this raised.
+    save_settings({**load_settings(), "character_portrait_choices": 1})
 
 
 def _characters_screen() -> AppTest:
@@ -395,7 +399,7 @@ def test_a_caricature_is_drawn_at_the_providers_square_size(monkeypatch) -> None
     """A caricature is a face, and a face is the most badge-shaped thing
     Doodle draws, so it is drawn square rather than portrait. Nothing else
     in the suite pins this down: swap `square_size` for `portrait_size` in
-    `_draw_character_portrait` and every other test here stays green."""
+    `_draw_character_portraits` and every other test here stays green."""
 
     from colouring_factory.providers import get_provider
 
@@ -2143,3 +2147,122 @@ def test_filling_in_from_the_photo_keeps_the_description_fields(monkeypatch) -> 
     aria = load_character(aria_id)
     assert aria.appearance == DRAFT_APPEARANCE
     assert (aria.age, aria.never) == ("2", "A fringe")
+
+
+def _three_choices() -> None:
+    save_settings({**load_settings(), "character_portrait_choices": 3})
+
+
+def _numbered_refine(monkeypatch, *, fail_first: bool = False) -> list[dict]:
+    """Each candidate a different picture, so a pick can be told apart."""
+
+    calls: list[dict] = []
+    pictures = [ARTWORK, OTHER_ARTWORK, _photo(64, 64, (10, 200, 10))]
+    # The candidates are drawn at the same time, so numbering them needs a
+    # lock or two calls could read the same count.
+    lock = threading.Lock()
+
+    def fake_refine(**kwargs):
+        with lock:
+            calls.append(kwargs)
+            index = len(calls) - 1
+        if fail_first and index == 0:
+            raise GeneratorError("The drawing service refused.", code="refused")
+        return GeneratedArtwork(
+            image_bytes=pictures[index % 3],
+            prompt="p",
+            provider="OpenAI",
+            model="gpt-image-2",
+        )
+
+    monkeypatch.setattr(generators, "refine_with_provider", fake_refine)
+    return calls
+
+
+def _start_adding_aria(at: AppTest) -> AppTest:
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+    at.text_input(key="character_age").set_value("2").run()
+    return _press(at, label="Draw them")
+
+
+def test_three_portraits_are_offered_and_nothing_is_saved_until_one_is_picked(
+    monkeypatch,
+) -> None:
+    """Ollie, 2 December 2026: each drawing varies, and only he can judge
+    which looks like Aria. Every scene copies the one he picks."""
+
+    _three_choices()
+    calls = _numbered_refine(monkeypatch)
+
+    at = _start_adding_aria(_characters_screen())
+
+    assert not at.exception
+    assert len(calls) == 3
+    assert not list_characters(), "saved before a portrait was picked"
+    assert len(at.session_state["portrait_choices"]["candidates"]) == 3
+
+    picked = at.session_state["portrait_choices"]["candidates"][1]
+    at = _press(at, key="pick_portrait_1")
+
+    assert not at.exception
+    (aria,) = list_characters()
+    assert load_character_image(aria.id) == picked
+    assert aria.age == "2"
+    assert len(load_character_photos(aria.id)) == 1
+    assert "aria" in " ".join(str(s.value) for s in at.success).lower()
+
+
+def test_cancelling_the_choice_saves_nothing(monkeypatch) -> None:
+    _three_choices()
+    _numbered_refine(monkeypatch)
+
+    at = _press(_start_adding_aria(_characters_screen()), key="cancel_portrait_choice")
+
+    assert not at.exception
+    assert not list_characters()
+    assert not at.session_state["portrait_choices"]
+
+
+def test_drawing_three_more_replaces_the_choices(monkeypatch) -> None:
+    _three_choices()
+    calls = _numbered_refine(monkeypatch)
+
+    at = _press(_start_adding_aria(_characters_screen()), key="draw_more_portraits")
+
+    assert not at.exception
+    assert len(calls) == 6
+    assert len(at.session_state["portrait_choices"]["candidates"]) == 3
+    assert not list_characters()
+
+
+def test_one_failed_portrait_still_offers_the_others(monkeypatch) -> None:
+    _three_choices()
+    _numbered_refine(monkeypatch, fail_first=True)
+
+    at = _start_adding_aria(_characters_screen())
+
+    assert not at.exception
+    assert len(at.session_state["portrait_choices"]["candidates"]) == 2
+
+
+def test_a_redraw_offers_three_and_the_pick_replaces_only_the_portrait(
+    monkeypatch,
+) -> None:
+    _three_choices()
+    calls = _numbered_refine(monkeypatch)
+    ida_id = save_character(
+        photo=PHOTO_BYTES, portrait=PHOTO_BYTES, name="Ida", kind="person", marks=""
+    )
+
+    at = _press(_characters_screen(), key=f"redraw_character_{ida_id}")
+    assert len(calls) == 3
+    assert load_character_image(ida_id) == PHOTO_BYTES, "replaced before a pick"
+
+    picked = at.session_state["portrait_choices"]["candidates"][2]
+    at = _press(at, key="pick_portrait_2")
+
+    assert not at.exception
+    assert [c.id for c in list_characters()] == [ida_id]
+    assert load_character_image(ida_id) == picked
+    assert load_character_photos(ida_id) == (PHOTO_BYTES,)
