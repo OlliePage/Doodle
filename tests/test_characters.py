@@ -557,3 +557,79 @@ def test_changing_to_no_photos_or_too_many_is_refused() -> None:
     with pytest.raises(ValueError):
         update_character_photos(character_id, (PHOTO, SECOND, THIRD, THIRD))
     assert load_character_photos(character_id) == (PHOTO,)
+
+
+def test_the_description_fields_are_kept_and_read_back() -> None:
+    character_id = save_character(
+        photo=PHOTO,
+        portrait=PORTRAIT,
+        name="Aria",
+        kind="person",
+        marks="Hair often tied back.",
+        age="2",
+        height="Shorter than Naomi",
+        usually="A star hairclip",
+        never="A fringe",
+        other="Loves dinosaurs",
+    )
+
+    aria = load_character(character_id)
+    assert (aria.age, aria.height, aria.usually, aria.never, aria.other) == (
+        "2",
+        "Shorter than Naomi",
+        "A star hairclip",
+        "A fringe",
+        "Loves dinosaurs",
+    )
+
+
+def test_a_drawing_reads_every_field_as_a_plain_sentence() -> None:
+    """Age and height decide sizes in a group scene, which nothing told the
+    model before: Aria, 2, and Naomi, 4, could come out the same size.
+    "Usually" is allowed to give way to the scene, "never" is not."""
+
+    character_id = save_character(
+        photo=PHOTO,
+        portrait=PORTRAIT,
+        name="Aria",
+        kind="person",
+        marks="Hair often tied back.",
+        age="2",
+        height="Shorter than Naomi",
+        usually="A star hairclip",
+        never="A fringe",
+        other="Loves dinosaurs",
+    )
+
+    ((_, _, _, brief, _),) = resolve_cast([character_id], list_characters())
+
+    assert "Aria is 2 years old." in brief
+    assert "Height: shorter than Naomi." in brief
+    assert "Hair often tied back." in brief
+    assert "Usually wears or carries a star hairclip" in brief
+    assert "when the scene allows" in brief
+    assert "Never draw them with a fringe." in brief
+    assert "Loves dinosaurs." in brief
+
+
+def test_a_character_with_no_new_fields_reads_as_before() -> None:
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Ida", kind="person", marks="Curly hair."
+    )
+
+    ((_, _, _, brief, _),) = resolve_cast([character_id], list_characters())
+
+    assert brief == "Curly hair."
+
+
+def test_editing_keeps_the_description_fields() -> None:
+    character_id = save_character(
+        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks=""
+    )
+
+    update_character(
+        character_id, name="Aria", kind="person", marks="", age="3", never="A fringe"
+    )
+
+    aria = load_character(character_id)
+    assert (aria.age, aria.never) == ("3", "A fringe")

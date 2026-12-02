@@ -34,6 +34,78 @@ class Character:
     # freely and which drives likeness (shape) rather than colour — see
     # colouring_factory/appearance.py and build_colour_suggestion_prompt.
     appearance: str = ""
+    # Short fields a parent fills in (Ollie, 2 December 2026). `marks` is shown
+    # as "Always has". Age and height set sizes in a group scene; "usually"
+    # may give way to the scene, "never" may not. All blank on a character
+    # saved before they existed.
+    age: str = ""
+    height: str = ""
+    usually: str = ""
+    never: str = ""
+    other: str = ""
+
+
+DETAIL_FIELDS = ("age", "height", "usually", "never", "other")
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    if not text:
+        return ""
+    return text if text[-1] in ".!?" else text + "."
+
+
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
+def compose_brief(
+    name: str,
+    marks: str,
+    *,
+    age: str = "",
+    height: str = "",
+    usually: str = "",
+    never: str = "",
+    other: str = "",
+) -> str:
+    """Everything a parent typed about a character, as plain sentences.
+
+    Passed in the slot every prompt builder already reads a character's marks
+    from, so the scene, portrait and caricature builders all receive it
+    without each needing to know about the separate fields.
+    """
+
+    parts = []
+    age = age.strip()
+    if age:
+        parts.append(
+            f"{name} is {age} years old." if age.isdigit() else f"Age: {_sentence(age)}"
+        )
+    if height.strip():
+        parts.append(f"Height: {_sentence(_lower_first(height.strip()))}")
+    if marks.strip():
+        parts.append(marks.strip())
+    if usually.strip():
+        parts.append(
+            f"Usually wears or carries {_lower_first(usually.strip().rstrip('.'))}; "
+            "draw it when the scene allows."
+        )
+    if never.strip():
+        parts.append(f"Never draw them with {_sentence(_lower_first(never.strip()))}")
+    if other.strip():
+        parts.append(_sentence(other))
+    # What a parent typed is passed on exactly as typed unless another sentence
+    # follows it, which needs a full stop between them.
+    return " ".join([_sentence(part) for part in parts[:-1]] + parts[-1:])
+
+
+def character_brief(character: "Character") -> str:
+    return compose_brief(
+        character.name,
+        character.marks,
+        **{field: getattr(character, field) for field in DETAIL_FIELDS},
+    )
 
 
 def characters_root() -> Path:
@@ -93,6 +165,11 @@ def save_character(
     marks: str,
     appearance: str = "",
     extra_photos: Sequence[bytes] = (),
+    age: str = "",
+    height: str = "",
+    usually: str = "",
+    never: str = "",
+    other: str = "",
 ) -> str:
     name = name.strip()
     if not name:
@@ -125,6 +202,11 @@ def save_character(
                     "kind": kind,
                     "marks": marks.strip(),
                     "appearance": appearance.strip(),
+                    "age": age.strip(),
+                    "height": height.strip(),
+                    "usually": usually.strip(),
+                    "never": never.strip(),
+                    "other": other.strip(),
                     "created_at": datetime.now(timezone.utc).isoformat(),
                 },
                 indent=2,
@@ -139,7 +221,17 @@ def save_character(
 
 
 def update_character(
-    character_id: str, *, name: str, kind: str, marks: str, appearance: str = ""
+    character_id: str,
+    *,
+    name: str,
+    kind: str,
+    marks: str,
+    appearance: str = "",
+    age: str = "",
+    height: str = "",
+    usually: str = "",
+    never: str = "",
+    other: str = "",
 ) -> None:
     """Correct a saved character's words without touching either picture.
 
@@ -168,6 +260,8 @@ def update_character(
     payload["kind"] = kind
     payload["marks"] = marks.strip()
     payload["appearance"] = appearance.strip()
+    for field, value in zip(DETAIL_FIELDS, (age, height, usually, never, other)):
+        payload[field] = value.strip()
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
@@ -211,6 +305,7 @@ def _read(folder: Path) -> Character | None:
         # Missing on every character saved before this field existed, so a
         # blank default is the ordinary case, not a corrupt record.
         appearance=str(payload.get("appearance", "")),
+        **{field: str(payload.get(field, "")) for field in DETAIL_FIELDS},
     )
 
 
@@ -372,7 +467,7 @@ def resolve_cast(
             character.id,
             character.name,
             character.kind,
-            character.marks,
+            character_brief(character),
             character.appearance,
         )
         for character_id in character_ids
