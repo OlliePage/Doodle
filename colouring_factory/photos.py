@@ -41,6 +41,25 @@ except ImportError:  # pragma: no cover - only in an incomplete installation.
     pass
 
 
+# Below this the face in an ordinary family snapshot is too few pixels for a
+# likeness. All three characters saved on 31 August 2026 came from photos 480
+# to 640 pixels across, most likely shrunk on their way off the phone, which
+# left Naomi's face about 80 pixels wide. Doodle warns rather than refuses: a
+# small photo is sometimes the only one there is.
+SMALL_PHOTO_EDGE_PX = 1000
+
+
+def photo_long_edge(photo_bytes: bytes) -> int | None:
+    """The longer side of the photo, or None when it cannot be read at all,
+    which prepare_photo reports in its own words."""
+
+    try:
+        with Image.open(BytesIO(photo_bytes)) as source:
+            return max(source.size)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        return None
+
+
 def prepare_photo(photo_bytes: bytes, max_edge: int = MAX_PHOTO_EDGE_PX) -> bytes:
     """Normalise an uploaded reference photograph into a bare PNG.
 
