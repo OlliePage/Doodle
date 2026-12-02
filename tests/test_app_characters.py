@@ -22,6 +22,7 @@ from colouring_factory.characters import (
     delete_character,
     list_characters,
     load_character,
+    load_character_face,
     load_character_image,
     load_character_photos,
     save_character,
@@ -74,6 +75,9 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(
         appearance, "describe_appearance", lambda *a, **k: DRAFT_APPEARANCE
     )
+    # No head found, so no close-up, unless a test says otherwise: every test
+    # written before the close-up keeps the reference pictures it expects.
+    monkeypatch.setattr(appearance, "locate_face", lambda *a, **k: None)
     # One portrait per drawing, the behaviour every test here was written
     # for. Choosing from several is tested on its own, with this raised.
     save_settings({**load_settings(), "character_portrait_choices": 1})
@@ -2266,3 +2270,128 @@ def test_a_redraw_offers_three_and_the_pick_replaces_only_the_portrait(
     assert [c.id for c in list_characters()] == [ida_id]
     assert load_character_image(ida_id) == picked
     assert load_character_photos(ida_id) == (PHOTO_BYTES,)
+
+
+# The head of a 1200 x 1600 photo: a third of the width, a fifth of the height.
+HEAD_BOX = (0.35, 0.1, 0.65, 0.3)
+
+
+def _head_found(monkeypatch) -> list[bytes]:
+    asked: list[bytes] = []
+
+    def fake_locate(photo, **kwargs):
+        asked.append(photo)
+        return HEAD_BOX
+
+    monkeypatch.setattr(appearance, "locate_face", fake_locate)
+    return asked
+
+
+def _size(png: bytes) -> tuple[int, int]:
+    return Image.open(BytesIO(png)).size
+
+
+def test_the_portrait_is_drawn_from_a_close_up_of_the_face(monkeypatch) -> None:
+    """Ollie, 2 December 2026: crop to head and shoulders automatically. The
+    close-up goes first, cut from the full-size upload, and the full photos
+    still follow it for hair, build and colouring."""
+
+    asked = _head_found(monkeypatch)
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+
+    assert asked == [BIG_FRONT], "the head was not looked for in the full-size photo"
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    close_up, *photos = calls[0]["reference_images"]
+    width, height = _size(close_up)
+    assert width == height < 1200
+    assert len(photos) == 1
+    assert "close-up of Aria's face" in calls[0]["prompt"]
+    (aria,) = list_characters()
+    assert load_character_face(aria.id) == close_up
+
+
+def test_a_tighter_close_up_shows_less_around_the_head(monkeypatch) -> None:
+    _head_found(monkeypatch)
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+    at.segmented_control(key="character_close_up").set_value("Tighter").run()
+    at = _press(at, label="Draw them")
+
+    as_found = 0.3 * 1200 * 2.6
+    assert _size(calls[0]["reference_images"][0])[0] < as_found
+
+
+def test_choosing_no_close_up_sends_the_photos_alone(monkeypatch) -> None:
+    _head_found(monkeypatch)
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+    at.segmented_control(key="character_close_up").set_value("Don't use").run()
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    assert len(calls[0]["reference_images"]) == 1
+    assert "close-up" not in calls[0]["prompt"]
+    (aria,) = list_characters()
+    assert load_character_face(aria.id) is None
+
+
+def test_no_head_found_means_no_close_up_control(monkeypatch) -> None:
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("aria.png", BIG_FRONT, "image/png"))
+    at.text_input(key="character_name").set_value("Aria").run()
+
+    assert not [c for c in at.segmented_control if c.key == "character_close_up"]
+    at = _press(at, label="Draw them")
+    assert len(calls[0]["reference_images"]) == 1
+
+
+def test_a_redraw_uses_the_stored_close_up_first(monkeypatch) -> None:
+    calls = _capture_refine(monkeypatch)
+    face = _photo(300, 300, (1, 2, 3))
+    ida_id = save_character(
+        photo=PHOTO_BYTES,
+        portrait=ARTWORK,
+        name="Ida",
+        kind="person",
+        marks="",
+        face=face,
+    )
+
+    at = _press(_characters_screen(), key=f"redraw_character_{ida_id}")
+
+    assert not at.exception
+    assert calls[0]["reference_images"] == (face, PHOTO_BYTES)
+    assert "close-up of Ida's face" in calls[0]["prompt"]
+
+
+def test_new_photos_bring_a_new_close_up(monkeypatch) -> None:
+    _head_found(monkeypatch)
+    ida_id = save_character(
+        photo=PHOTO_BYTES,
+        portrait=ARTWORK,
+        name="Ida",
+        kind="person",
+        marks="",
+        face=_photo(300, 300, (1, 2, 3)),
+    )
+
+    at = _press(_characters_screen(), key=f"change_photos_{ida_id}")
+    at.get("file_uploader")[0].set_value(("ida.png", BIG_FRONT, "image/png"))
+    at.run()
+    at = _press(at, key=f"save_photos_{ida_id}")
+
+    assert not at.exception
+    face = load_character_face(ida_id)
+    assert face is not None and face != _photo(300, 300, (1, 2, 3))
+    assert _size(face)[0] == _size(face)[1]
+

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs
 import streamlit as st
 from PIL import Image, ImageOps
 
-from colouring_factory.appearance import describe_appearance
+from colouring_factory.appearance import describe_appearance, locate_face
 from colouring_factory.badge_preview import render_badge_preview
 from colouring_factory.browser_drop import (
     DROP_EXTENSIONS,
@@ -38,6 +38,7 @@ from colouring_factory.characters import (
     delete_character,
     list_characters,
     load_character_image,
+    load_character_face,
     load_character_photos,
     load_character_portrait,
     resolve_cast,
@@ -107,6 +108,7 @@ from colouring_factory.pdf_export import (
 from colouring_factory.photos import (
     MAX_ARTWORK_EDGE_PX,
     SMALL_PHOTO_EDGE_PX,
+    face_close_up,
     photo_size,
     prepare_photo,
 )
@@ -3050,6 +3052,66 @@ def _detail_boxes(*, key_for, character=None) -> dict[str, str]:
     return values
 
 
+_CLOSE_UP_ROOM = {"Tighter": 0.75, "As found": 1.0, "Looser": 1.4}
+
+
+def _face_close_up_picker(uploads, *, key: str) -> bytes | None:
+    """Find the head in the first photo and offer a close-up of it.
+
+    Ollie, 2 December 2026: crop to head and shoulders automatically, with a
+    way to adjust it. The head is looked for once per first photo, by the
+    same vision model that describes the photos, because no face-detection
+    library is installed. The close-up is cut from the full-size upload, so
+    the face keeps every pixel the phone gave it. When the head is not found
+    there is nothing to show, and the portrait is drawn from the photos
+    alone, as before.
+    """
+
+    if not uploads:
+        return None
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    if not (api_key and spec.text_model):
+        return None
+
+    first = uploads[0].getvalue()
+    digest = hashlib.sha256(first).hexdigest()
+    found = st.session_state.get(f"{key}_found")
+    if not found or found[0] != digest:
+        try:
+            box = locate_face(first, provider_id=provider_id, api_key=api_key)
+        except (ValueError, GeneratorError):
+            box = None
+        found = (digest, box)
+        st.session_state[f"{key}_found"] = found
+    box = found[1]
+    if box is None:
+        return None
+
+    choice = st.segmented_control(
+        "Face close-up",
+        [*_CLOSE_UP_ROOM, "Don't use"],
+        default="As found",
+        key=key,
+        help=(
+            "Their portrait copies the face from this close-up and their hair, "
+            "build and colouring from the full photos. Make it tighter or "
+            "looser if the head is cut off or lost in the background."
+        ),
+    )
+    if choice == "Don't use":
+        return None
+    try:
+        close_up = face_close_up(
+            first, box, room=_CLOSE_UP_ROOM.get(choice or "As found", 1.0)
+        )
+    except ValueError:
+        return None
+    st.image(close_up, width=160)
+    return close_up
+
+
 def _prepared_photos(uploads) -> tuple[bytes, ...]:
     """Every chosen photo, stripped and sized, or a plain refusal of too many."""
 
@@ -3104,6 +3166,7 @@ def _draw_character_portraits(
     appearance: str = "",
     *,
     count: int = 1,
+    face: bytes | None = None,
 ) -> list[GeneratedArtwork]:
     """Draw a character's faithful portrait from up to three photographs,
     `count` times at once so a choice of three takes as long as one.
@@ -3123,9 +3186,9 @@ def _draw_character_portraits(
         provider_id=provider_id,
         api_key=api_key,
         prompt=build_character_portrait_prompt(
-            name, kind, marks, appearance, photo_count=len(photos)
+            name, kind, marks, appearance, photo_count=len(photos), close_up=bool(face)
         ),
-        reference_images=photos,
+        reference_images=((face,) if face else ()) + tuple(photos),
         model=_model_for(provider_id, spec, settings),
         size=spec.square_size,
         quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
@@ -3155,6 +3218,7 @@ def _save_new_character(pending: dict, portrait: bytes) -> None:
         kind=pending["kind"],
         marks=pending["marks"],
         appearance=pending["appearance"],
+        face=pending.get("face"),
         **pending["details"],
     )
     # Adding someone to the cast is its own action, not a doodle in
@@ -3246,6 +3310,7 @@ def _render_portrait_choices() -> bool:
                             pending["brief"],
                             pending["appearance"],
                             count=len(candidates),
+                            face=pending.get("face"),
                         )
             except GeneratorError as exc:
                 _show_guidance(exc.code, detail=str(exc))
@@ -3494,12 +3559,12 @@ def _render_characters_screen() -> None:
                             key=f"edit_marks_{character.id}",
                             height=90,
                             placeholder=(
-                                "Short curly hair with a side parting, "
-                                "round glasses."
+                                "Short curly hair with a side parting, round glasses."
                             ),
                         )
                         edit_details = _detail_boxes(
-                            key_for=lambda field: f"edit_{field}_{character.id}", character=character
+                            key_for=lambda field: f"edit_{field}_{character.id}",
+                            character=character,
                         )
                         edit_appearance = st.text_area(
                             "How they really look",
@@ -3614,6 +3679,9 @@ def _render_characters_screen() -> None:
                                 or []
                             )
                             _warn_small_photos(new_uploads)
+                            new_face = _face_close_up_picker(
+                                new_uploads, key=f"close_up_{character.id}"
+                            )
                             if st.button(
                                 "Use these photos",
                                 key=f"save_photos_{character.id}",
@@ -3630,7 +3698,9 @@ def _render_characters_screen() -> None:
                                 except ValueError as exc:
                                     st.error(str(exc))
                                 else:
-                                    update_character_photos(character.id, prepared)
+                                    update_character_photos(
+                                        character.id, prepared, face=new_face
+                                    )
                                     st.session_state[photos_open_key] = False
                                     st.session_state.character_notice = (
                                         f"{character.name}'s photos are "
@@ -3660,9 +3730,8 @@ def _render_characters_screen() -> None:
                                 "appearance": character.appearance,
                             }
                             try:
-                                pending["photos"] = load_character_photos(
-                                    character.id
-                                )
+                                pending["photos"] = load_character_photos(character.id)
+                                pending["face"] = load_character_face(character.id)
                                 with _mark_in_flight(redraw_busy_key):
                                     with st.spinner(f"Redrawing {character.name}…"):
                                         artworks = _draw_character_portraits(
@@ -3672,6 +3741,7 @@ def _render_characters_screen() -> None:
                                             pending["brief"],
                                             character.appearance,
                                             count=_portrait_choice_count(),
+                                            face=pending["face"],
                                         )
                             except GeneratorError as exc:
                                 _show_guidance(exc.code, detail=str(exc))
@@ -3689,8 +3759,9 @@ def _render_characters_screen() -> None:
     # photograph goes only here, to make that portrait and to describe them.
     st.caption(
         "Their photos are sent to the drawing service you have connected "
-        "twice, now: once to draw their portrait, and once to describe "
-        "their hair, eyes and skin so drawings and colouring match them. "
+        "now: to find their face for a close-up, to draw their portrait, "
+        "and to describe their hair, eyes and skin so drawings and "
+        "colouring match them. "
         "Check that description below and correct anything it gets wrong. "
         "Every picture afterwards sends the portrait and those words rather "
         "than the photos. Removing a character deletes the copies Doodle "
@@ -3717,6 +3788,7 @@ def _render_characters_screen() -> None:
             or []
         )
     _warn_small_photos(uploads)
+    face = _face_close_up_picker(uploads, key="character_close_up")
 
     if uploads and api_key and spec.text_model:
         # Fired once per distinct photo, not on every rerun: every widget on
@@ -3835,6 +3907,7 @@ def _render_characters_screen() -> None:
             "details": details,
             "brief": compose_brief(typed_name, marks, **details),
             "photos": photos,
+            "face": face,
             "duplicate": is_duplicate_name,
         }
         try:
@@ -3847,6 +3920,7 @@ def _render_characters_screen() -> None:
                         pending["brief"],
                         appearance,
                         count=_portrait_choice_count(),
+                        face=face,
                     )
         except GeneratorError as exc:
             # Nothing is saved on a decline: a character with no portrait must

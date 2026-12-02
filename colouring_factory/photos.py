@@ -69,10 +69,65 @@ def prepare_photo(photo_bytes: bytes, max_edge: int = MAX_PHOTO_EDGE_PX) -> byte
     as PNG so the "image/png" the generators send is the truth.
     """
 
-    if not photo_bytes:
-        raise ValueError("No photograph was supplied.")
     if max_edge < 1:
         raise ValueError("The pixel cap must be at least one pixel.")
+
+    flattened = _upright_rgb(photo_bytes)
+    if max(flattened.size) > max_edge:
+        flattened.thumbnail((max_edge, max_edge), Image.LANCZOS)
+    return _bare_png(flattened)
+
+
+# How far a close-up reaches around the face, as a multiple of the face's
+# longer side: enough for the hair, the neck and the tops of the shoulders,
+# which a head-and-shoulders portrait shows, without the rest of the room.
+_CLOSE_UP_REACH = 2.6
+# The close-up's centre sits this far below the face's centre, as a share of
+# the face's height, so the space it adds goes to the shoulders, not the sky.
+_CLOSE_UP_DROP = 0.45
+MAX_CLOSE_UP_EDGE_PX = 1024
+
+
+def face_close_up(
+    photo_bytes: bytes, box: tuple[float, float, float, float], room: float = 1.0
+) -> bytes:
+    """A square head-and-shoulders crop around the face `box` marks.
+
+    `box` is (left, top, right, bottom) as fractions of the picture, forehead
+    to chin. `room` widens or narrows the crop: 0.75 tighter, 1.4 looser.
+    Cut from the full-size original, before any shrinking, so the face keeps
+    every pixel the phone gave it.
+    """
+
+    left, top, right, bottom = box
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1) or room <= 0:
+        raise ValueError("That is not a box around a face.")
+
+    image = _upright_rgb(photo_bytes)
+    width, height = image.size
+    head_width = (right - left) * width
+    head_height = (bottom - top) * height
+    side = min(max(head_width, head_height) * _CLOSE_UP_REACH * room, width, height)
+    centre_x = (left + right) / 2 * width
+    centre_y = (top + bottom) / 2 * height + head_height * _CLOSE_UP_DROP
+    crop_left = min(max(centre_x - side / 2, 0), width - side)
+    crop_top = min(max(centre_y - side / 2, 0), height - side)
+    close_up = image.crop(
+        (
+            round(crop_left),
+            round(crop_top),
+            round(crop_left + side),
+            round(crop_top + side),
+        )
+    )
+    if close_up.size[0] > MAX_CLOSE_UP_EDGE_PX:
+        close_up.thumbnail((MAX_CLOSE_UP_EDGE_PX, MAX_CLOSE_UP_EDGE_PX), Image.LANCZOS)
+    return _bare_png(close_up)
+
+
+def _upright_rgb(photo_bytes: bytes) -> Image.Image:
+    if not photo_bytes:
+        raise ValueError("No photograph was supplied.")
 
     try:
         with Image.open(BytesIO(photo_bytes)) as source:
@@ -92,10 +147,10 @@ def prepare_photo(photo_bytes: bytes, max_edge: int = MAX_PHOTO_EDGE_PX) -> byte
         raise ValueError(
             "That photograph is too large to process. Please choose a smaller file."
         ) from exc
+    return flattened
 
-    if max(flattened.size) > max_edge:
-        flattened.thumbnail((max_edge, max_edge), Image.LANCZOS)
 
+def _bare_png(flattened: Image.Image) -> bytes:
     # Copying the pixels into a freshly created image is what actually strips the
     # metadata: Image.new starts with an empty info dictionary, so there is no
     # EXIF block, no ICC profile and no PNG text chunk left for the encoder.

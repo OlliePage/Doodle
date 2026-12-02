@@ -43,12 +43,14 @@ def _instruction(photo_count: int) -> str:
     return _APPEARANCE_INSTRUCTION
 
 
-def _openai_vision_text(model: str, api_key: str, photos: Sequence[bytes]) -> str:
+def _openai_vision_text(
+    model: str, api_key: str, photos: Sequence[bytes], instruction: str
+) -> str:
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, timeout=60.0, max_retries=1)
     content: list[dict[str, Any]] = [
-        {"type": "text", "text": _instruction(len(photos))}
+        {"type": "text", "text": instruction}
     ]
     for photo in photos:
         encoded = base64.b64encode(photo).decode("ascii")
@@ -65,14 +67,16 @@ def _openai_vision_text(model: str, api_key: str, photos: Sequence[bytes]) -> st
     return str(completion.choices[0].message.content or "")
 
 
-def _google_vision_text(model: str, api_key: str, photos: Sequence[bytes]) -> str:
+def _google_vision_text(
+    model: str, api_key: str, photos: Sequence[bytes], instruction: str
+) -> str:
     # The same endpoint and input shape refine_with_google already sends: a
     # text block followed by an image block, rather than the plain string
     # _google_text uses when there is no picture to attach.
     body = {
         "model": model,
         "input": [
-            {"type": "text", "text": _instruction(len(photos))},
+            {"type": "text", "text": instruction},
             *(
                 {
                     "type": "image",
@@ -121,34 +125,90 @@ def describe_appearance(
     if not photo or not all(more_photos):
         raise ValueError("A photograph is required.")
     photos = (photo, *more_photos)
+    spec = _vision_provider(provider_id, api_key)
 
-    spec = get_provider(provider_id)
-    if not spec.text_model:
-        raise GeneratorError(f"{spec.label} has no text model.", code="no_text_model")
-    if not api_key.strip():
-        raise GeneratorError(f"{spec.label} is not connected.", code="missing_key")
-
-    try:
-        if spec.id == "google":
-            reply = _google_vision_text(spec.text_model, api_key.strip(), photos)
-        else:
-            reply = _openai_vision_text(spec.text_model, api_key.strip(), photos)
-    except GeneratorError:
-        raise
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise GeneratorError(
-            f"Could not reach {spec.label} to describe the photograph.",
-            code="network",
-        ) from exc
-    except Exception as exc:
-        raise GeneratorError(
-            f"{spec.label} could not describe the photograph: {exc}",
-            code="appearance_failed",
-        ) from exc
-
-    description = reply.strip()
+    description = _ask_about_photos(
+        spec, api_key, photos, _instruction(len(photos)), "describe"
+    ).strip()
     if not description:
         raise GeneratorError(
             f"{spec.label} returned no description.", code="appearance_failed"
         )
     return description
+
+
+def _vision_provider(provider_id: str, api_key: str):
+    spec = get_provider(provider_id)
+    if not spec.text_model:
+        raise GeneratorError(f"{spec.label} has no text model.", code="no_text_model")
+    if not api_key.strip():
+        raise GeneratorError(f"{spec.label} is not connected.", code="missing_key")
+    return spec
+
+
+def _ask_about_photos(
+    spec, api_key: str, photos: Sequence[bytes], instruction: str, verb: str
+) -> str:
+    try:
+        if spec.id == "google":
+            return _google_vision_text(
+                spec.text_model, api_key.strip(), photos, instruction
+            )
+        return _openai_vision_text(spec.text_model, api_key.strip(), photos, instruction)
+    except GeneratorError:
+        raise
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise GeneratorError(
+            f"Could not reach {spec.label} to {verb} the photograph.",
+            code="network",
+        ) from exc
+    except Exception as exc:
+        raise GeneratorError(
+            f"{spec.label} could not {verb} the photograph: {exc}",
+            code="appearance_failed",
+        ) from exc
+
+
+# Asked once, of the first photo, when photos are chosen: no face-detection
+# library is installed, and the vision model that describes the photos can say
+# where the face is well enough for a head-and-shoulders crop. The face alone,
+# not the head and hair: tried on Ollie's three characters on 2 December 2026,
+# a head-and-hair box came back about twice the head's real size (half the
+# picture wide for Ollie), so the crop barely zoomed in. The face box was
+# close to the real face, and the crop adds the hair and shoulders around it.
+_LOCATE_FACE_INSTRUCTION = (
+    "Find the main person's face in the attached photograph: from the top of "
+    "the forehead to the bottom of the chin, and from one cheek to the other, "
+    "not their hair, ears or neck. Reply with only a JSON object giving a tight "
+    "box around it as fractions of the picture's width and height, measured "
+    'from the top-left corner: {"left": 0.0, "top": 0.0, "right": 0.0, '
+    '"bottom": 0.0}. If there is no face to find, reply {"found": false}.'
+)
+
+
+def locate_face(
+    photo: bytes, *, provider_id: str, api_key: str
+) -> tuple[float, float, float, float] | None:
+    """Where the face is in this photo, as (left, top, right, bottom) fractions.
+
+    None when the reply cannot be used. The close-up it feeds is an extra, so
+    an unusable answer leaves the portrait to the photos alone, as before.
+    """
+
+    if not photo:
+        raise ValueError("A photograph is required.")
+    spec = _vision_provider(provider_id, api_key)
+    reply = _ask_about_photos(spec, api_key, (photo,), _LOCATE_FACE_INSTRUCTION, "read")
+
+    start, end = reply.find("{"), reply.rfind("}")
+    try:
+        payload = json.loads(reply[start : end + 1]) if start >= 0 else None
+        box = tuple(
+            float(payload[side]) for side in ("left", "top", "right", "bottom")
+        )
+    except (ValueError, TypeError, KeyError):
+        return None
+    left, top, right, bottom = box
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+        return None
+    return box

@@ -1013,6 +1013,7 @@ def build_character_portrait_prompt(
     *,
     age_profile: str = "6-9 years",
     photo_count: int = 1,
+    close_up: bool = False,
 ) -> str:
     """The faithful head-and-shoulders portrait a saved character is kept as.
 
@@ -1048,6 +1049,19 @@ def build_character_portrait_prompt(
             f"    Subject: a true-to-life portrait of {name}, the {subject} in "
             f"the attached picture, head and shoulders only, facing "
             f"forward.{marks_line}{appearance_line}"
+        )
+    if close_up:
+        # Attached first. Unexplained, it could read as a second person, or
+        # as an instruction to draw a floating head.
+        photographs = (
+            f"the {photo_count} photographs after it"
+            if photo_count > 1
+            else "the photograph after it"
+        )
+        subject_line += (
+            f" The first attached picture is a close-up of {name}'s face, cut "
+            f"from {photographs}: copy the face's details from the close-up, "
+            f"and take their hair, build and colouring from {photographs}."
         )
 
     prompt = f"""
