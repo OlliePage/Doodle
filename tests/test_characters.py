@@ -14,7 +14,7 @@ from colouring_factory.characters import (
     delete_character,
     list_characters,
     load_character,
-    load_character_face,
+    load_character_faces,
     load_character_image,
     load_character_photos,
     load_character_portrait,
@@ -637,32 +637,44 @@ def test_editing_keeps_the_description_fields() -> None:
 FACE = b"\x89PNG\r\n\x1a\n" + b"close-up bytes"
 
 
-def test_a_face_close_up_is_kept_with_the_character() -> None:
+def test_a_close_up_per_photo_is_kept_with_the_character() -> None:
     character_id = save_character(
-        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks="", face=FACE
+        photo=PHOTO,
+        extra_photos=[PHOTO],
+        portrait=PORTRAIT,
+        name="Aria",
+        kind="person",
+        marks="",
+        faces=[FACE, b"\x89PNG second close-up"],
     )
 
-    assert load_character_face(character_id) == FACE
+    assert load_character_faces(character_id) == (FACE, b"\x89PNG second close-up")
 
 
-def test_a_character_without_a_close_up_has_none() -> None:
+def test_a_character_without_close_ups_has_none() -> None:
     character_id = save_character(
         photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks=""
     )
 
-    assert load_character_face(character_id) is None
+    assert load_character_faces(character_id) == ()
 
 
-def test_changing_the_photos_replaces_or_drops_the_close_up() -> None:
-    """A close-up of the old photo must not outlive it, or the next redraw
+def test_changing_the_photos_replaces_or_drops_the_close_ups() -> None:
+    """Close-ups of the old photos must not outlive them, or the next redraw
     would take the face from a photo that has been replaced."""
 
     character_id = save_character(
-        photo=PHOTO, portrait=PORTRAIT, name="Aria", kind="person", marks="", face=FACE
+        photo=PHOTO,
+        extra_photos=[PHOTO],
+        portrait=PORTRAIT,
+        name="Aria",
+        kind="person",
+        marks="",
+        faces=[FACE, FACE],
     )
 
-    update_character_photos(character_id, [PHOTO], face=b"\x89PNG new close-up")
-    assert load_character_face(character_id) == b"\x89PNG new close-up"
+    update_character_photos(character_id, [PHOTO], faces=[b"\x89PNG new close-up"])
+    assert load_character_faces(character_id) == (b"\x89PNG new close-up",)
 
     update_character_photos(character_id, [PHOTO])
-    assert load_character_face(character_id) is None
+    assert load_character_faces(character_id) == ()

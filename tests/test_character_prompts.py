@@ -643,7 +643,7 @@ def test_a_portrait_with_a_close_up_takes_the_face_from_it() -> None:
     treat it as a second person, or draw only a floating head."""
 
     prompt = build_character_portrait_prompt(
-        "Naomi", "person", "", photo_count=2, close_up=True
+        "Naomi", "person", "", photo_count=2, close_ups=1
     )
 
     assert "first attached picture is a close-up of Naomi's face" in prompt
@@ -653,3 +653,14 @@ def test_a_portrait_with_a_close_up_takes_the_face_from_it() -> None:
 
 def test_a_portrait_without_a_close_up_does_not_mention_one() -> None:
     assert "close-up" not in build_character_portrait_prompt("Naomi", "person", "")
+
+
+def test_a_close_up_from_every_photo_is_described_as_one_face() -> None:
+    prompt = build_character_portrait_prompt(
+        "Aria", "person", "", photo_count=3, close_ups=3
+    )
+
+    assert "The first 3 attached pictures are close-ups of Aria's face" in prompt
+    assert "each cut from one of the 3 photographs after them" in prompt
+    assert "take their hair, build and colouring from the 3 photographs" in prompt
+

@@ -233,3 +233,37 @@ def test_finding_the_head_needs_a_text_model() -> None:
     with pytest.raises(GeneratorError) as excinfo:
         appearance.locate_face(PHOTO, provider_id="recraft", api_key="token")
     assert excinfo.value.code == "no_text_model"
+def test_every_photo_gets_its_face_found_in_one_request(monkeypatch) -> None:
+    """Ollie, 2 December 2026: why only the first photo? One request, every
+    photo attached, one box per photo in order."""
+
+    captured = _openai_replying(
+        monkeypatch,
+        '{"faces": [{"left": 0.3, "top": 0.1, "right": 0.6, "bottom": 0.4},'
+        ' {"found": false},'
+        ' {"left": 0.2, "top": 0.2, "right": 0.4, "bottom": 0.5}]}',
+    )
+
+    boxes = appearance.locate_faces(
+        [PHOTO, PHOTO, PHOTO], provider_id="openai", api_key="sk-test"
+    )
+
+    assert boxes == [(0.3, 0.1, 0.6, 0.4), None, (0.2, 0.2, 0.4, 0.5)]
+    parts = captured["messages"][0]["content"]
+    assert sum(part["type"] == "image_url" for part in parts) == 3
+    assert "3 attached photographs" in parts[0]["text"]
+
+
+def test_a_reply_with_the_wrong_number_of_boxes_finds_none(monkeypatch) -> None:
+    """Boxes could not be matched to photos, so none is trusted."""
+
+    _openai_replying(
+        monkeypatch,
+        '{"faces": [{"left": 0.3, "top": 0.1, "right": 0.6, "bottom": 0.4}]}',
+    )
+
+    boxes = appearance.locate_faces(
+        [PHOTO, PHOTO], provider_id="openai", api_key="sk-test"
+    )
+
+    assert boxes == [None, None]

@@ -186,29 +186,68 @@ _LOCATE_FACE_INSTRUCTION = (
 )
 
 
-def locate_face(
-    photo: bytes, *, provider_id: str, api_key: str
-) -> tuple[float, float, float, float] | None:
-    """Where the face is in this photo, as (left, top, right, bottom) fractions.
+_SEVERAL_FACES_INSTRUCTION = (
+    "The {count} attached photographs all show the same person. In each one, "
+    "find their face: from the top of the forehead to the bottom of the chin, "
+    "and from one cheek to the other, not their hair, ears or neck. Reply with "
+    'only a JSON object, {{"faces": [...]}}, holding one entry per photograph '
+    "in the order they are attached: a tight box around the face as fractions "
+    "of that picture's width and height, measured from its top-left corner, "
+    '{{"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}}, or '
+    '{{"found": false}} for a photograph with no face to find.'
+)
 
-    None when the reply cannot be used. The close-up it feeds is an extra, so
-    an unusable answer leaves the portrait to the photos alone, as before.
-    """
+Box = tuple[float, float, float, float]
 
-    if not photo:
-        raise ValueError("A photograph is required.")
-    spec = _vision_provider(provider_id, api_key)
-    reply = _ask_about_photos(spec, api_key, (photo,), _LOCATE_FACE_INSTRUCTION, "read")
 
-    start, end = reply.find("{"), reply.rfind("}")
+def _box(entry: object) -> Box | None:
     try:
-        payload = json.loads(reply[start : end + 1]) if start >= 0 else None
-        box = tuple(
-            float(payload[side]) for side in ("left", "top", "right", "bottom")
-        )
+        box = tuple(float(entry[side]) for side in ("left", "top", "right", "bottom"))
     except (ValueError, TypeError, KeyError):
         return None
     left, top, right, bottom = box
     if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
         return None
     return box
+
+
+def locate_faces(
+    photos: Sequence[bytes], *, provider_id: str, api_key: str
+) -> list[Box | None]:
+    """Where the face is in each photo, as (left, top, right, bottom) fractions.
+
+    One request for every photo (Ollie, 2 December 2026: a close-up from the
+    first photo alone wasted the other two). An entry is None when its part
+    of the reply cannot be used; the close-ups are an extra, so the portrait
+    is then drawn from the photos alone, as before.
+    """
+
+    if not photos or not all(photos):
+        raise ValueError("A photograph is required.")
+    spec = _vision_provider(provider_id, api_key)
+    instruction = (
+        _LOCATE_FACE_INSTRUCTION
+        if len(photos) == 1
+        else _SEVERAL_FACES_INSTRUCTION.format(count=len(photos))
+    )
+    reply = _ask_about_photos(spec, api_key, tuple(photos), instruction, "read")
+
+    nothing: list[Box | None] = [None] * len(photos)
+    start, end = reply.find("{"), reply.rfind("}")
+    try:
+        payload = json.loads(reply[start : end + 1]) if start >= 0 else None
+    except ValueError:
+        return nothing
+    if not isinstance(payload, dict):
+        return nothing
+    entries = payload.get("faces")
+    if entries is None and len(photos) == 1:
+        entries = [payload]
+    # Boxes that cannot be matched to photos one for one are not trusted.
+    if not isinstance(entries, list) or len(entries) != len(photos):
+        return nothing
+    return [_box(entry) for entry in entries]
+
+
+def locate_face(photo: bytes, *, provider_id: str, api_key: str) -> Box | None:
+    return locate_faces([photo], provider_id=provider_id, api_key=api_key)[0]

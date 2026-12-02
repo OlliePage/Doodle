@@ -22,7 +22,7 @@ from colouring_factory.characters import (
     delete_character,
     list_characters,
     load_character,
-    load_character_face,
+    load_character_faces,
     load_character_image,
     load_character_photos,
     save_character,
@@ -77,7 +77,9 @@ def isolated(monkeypatch, tmp_path):
     )
     # No head found, so no close-up, unless a test says otherwise: every test
     # written before the close-up keeps the reference pictures it expects.
-    monkeypatch.setattr(appearance, "locate_face", lambda *a, **k: None)
+    monkeypatch.setattr(
+        appearance, "locate_faces", lambda photos, **k: [None] * len(photos)
+    )
     # One portrait per drawing, the behaviour every test here was written
     # for. Choosing from several is tested on its own, with this raised.
     save_settings({**load_settings(), "character_portrait_choices": 1})
@@ -2302,14 +2304,14 @@ def test_a_redraw_offers_three_and_the_pick_replaces_only_the_portrait(
 HEAD_BOX = (0.35, 0.1, 0.65, 0.3)
 
 
-def _head_found(monkeypatch) -> list[bytes]:
-    asked: list[bytes] = []
+def _head_found(monkeypatch, *, missing: tuple[int, ...] = ()) -> list[list[bytes]]:
+    asked: list[list[bytes]] = []
 
-    def fake_locate(photo, **kwargs):
-        asked.append(photo)
-        return HEAD_BOX
+    def fake_locate(photos, **kwargs):
+        asked.append(list(photos))
+        return [None if i in missing else HEAD_BOX for i in range(len(photos))]
 
-    monkeypatch.setattr(appearance, "locate_face", fake_locate)
+    monkeypatch.setattr(appearance, "locate_faces", fake_locate)
     return asked
 
 
@@ -2330,7 +2332,7 @@ def test_the_portrait_is_drawn_from_a_close_up_of_the_face(monkeypatch) -> None:
 
     # Measured on the shrunk copy, which is all the box needs: a 34 MB phone
     # PNG is not sent whole just to be measured.
-    (measured,) = asked
+    ((measured,),) = asked
     assert max(_size(measured)) == 1536
     at = _press(at, label="Draw them")
 
@@ -2341,7 +2343,7 @@ def test_the_portrait_is_drawn_from_a_close_up_of_the_face(monkeypatch) -> None:
     assert len(photos) == 1
     assert "close-up of Aria's face" in calls[0]["prompt"]
     (aria,) = list_characters()
-    assert load_character_face(aria.id) == close_up
+    assert load_character_faces(aria.id) == (close_up,)
 
 
 def test_a_tighter_close_up_shows_less_around_the_head(monkeypatch) -> None:
@@ -2370,7 +2372,7 @@ def test_choosing_no_close_up_sends_the_photos_alone(monkeypatch) -> None:
     assert len(calls[0]["reference_images"]) == 1
     assert "close-up" not in calls[0]["prompt"]
     (aria,) = list_characters()
-    assert load_character_face(aria.id) is None
+    assert load_character_faces(aria.id) == ()
 
 
 def test_no_head_found_means_no_close_up_control(monkeypatch) -> None:
@@ -2393,7 +2395,7 @@ def test_a_redraw_uses_the_stored_close_up_first(monkeypatch) -> None:
         name="Ida",
         kind="person",
         marks="",
-        face=face,
+        faces=[face],
     )
 
     at = _press(_characters_screen(), key=f"redraw_character_{ida_id}")
@@ -2411,7 +2413,7 @@ def test_new_photos_bring_a_new_close_up(monkeypatch) -> None:
         name="Ida",
         kind="person",
         marks="",
-        face=_photo(300, 300, (1, 2, 3)),
+        faces=[_photo(300, 300, (1, 2, 3))],
     )
 
     at = _press(_characters_screen(), key=f"change_photos_{ida_id}")
@@ -2420,8 +2422,8 @@ def test_new_photos_bring_a_new_close_up(monkeypatch) -> None:
     at = _press(at, key=f"save_photos_{ida_id}")
 
     assert not at.exception
-    face = load_character_face(ida_id)
-    assert face is not None and face != _photo(300, 300, (1, 2, 3))
+    (face,) = load_character_faces(ida_id)
+    assert face != _photo(300, 300, (1, 2, 3))
     assert _size(face)[0] == _size(face)[1]
 
 
@@ -2441,3 +2443,64 @@ def test_the_edit_panel_shows_every_stored_photo() -> None:
     assert not at.exception
     assert [i for i in at.get("image") if len(i.proto.imgs) == 3]
     assert "Their photos on file" in _captions(at)
+
+
+def test_every_photo_gives_a_close_up_and_each_goes_with_its_photo(
+    monkeypatch,
+) -> None:
+    """Ollie, 2 December 2026: why only the first photo? All the faces are
+    found in one request, and the drawing gets a close-up from each photo
+    whose face was found, before the photos themselves."""
+
+    asked = _head_found(monkeypatch, missing=(1,))
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(
+        [
+            ("a.png", BIG_FRONT, "image/png"),
+            ("b.png", BIG_SIDE, "image/png"),
+            ("c.png", _photo(1200, 1600, (90, 160, 90)), "image/png"),
+        ]
+    )
+    at.text_input(key="character_name").set_value("Aria").run()
+
+    assert len(asked) == 1 and len(asked[0]) == 3, "not one request for all three"
+    assert "No face was found in 1 of the photos" in _captions(at)
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    references = calls[0]["reference_images"]
+    assert len(references) == 5
+    assert all(_size(face)[0] == _size(face)[1] for face in references[:2])
+    assert "The first 2 attached pictures are close-ups" in calls[0]["prompt"]
+    (aria,) = list_characters()
+    assert load_character_faces(aria.id) == tuple(references[:2])
+
+
+def test_googles_four_picture_limit_keeps_close_ups_and_photos_both(
+    monkeypatch,
+) -> None:
+    """Gemini takes four pictures, so three photos and three close-ups
+    cannot all go: two of each, rather than every close-up and one photo."""
+
+    calls = _capture_refine(monkeypatch)
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test")
+    save_settings({**load_settings(), "image_provider": "google"})
+    faces = [_photo(300, 300, (i, i, i)) for i in (1, 2, 3)]
+    photos = (PHOTO_BYTES, BIG_FRONT, BIG_SIDE)
+    ida_id = save_character(
+        photo=photos[0],
+        extra_photos=photos[1:],
+        portrait=ARTWORK,
+        name="Ida",
+        kind="person",
+        marks="",
+        faces=faces,
+    )
+
+    at = _press(_characters_screen(), key=f"redraw_character_{ida_id}")
+
+    assert not at.exception
+    assert calls[0]["reference_images"] == (faces[0], faces[1], photos[0], photos[1])
+    assert "The first 2 attached pictures are close-ups" in calls[0]["prompt"]
+

@@ -1013,7 +1013,7 @@ def build_character_portrait_prompt(
     *,
     age_profile: str = "6-9 years",
     photo_count: int = 1,
-    close_up: bool = False,
+    close_ups: int = 0,
 ) -> str:
     """The faithful head-and-shoulders portrait a saved character is kept as.
 
@@ -1050,18 +1050,30 @@ def build_character_portrait_prompt(
             f"the attached picture, head and shoulders only, facing "
             f"forward.{marks_line}{appearance_line}"
         )
-    if close_up:
-        # Attached first. Unexplained, it could read as a second person, or
-        # as an instruction to draw a floating head.
+    if close_ups:
+        # Attached first. Unexplained, they could read as more people, or as
+        # an instruction to draw a floating head.
+        after = "it" if close_ups == 1 else "them"
         photographs = (
-            f"the {photo_count} photographs after it"
+            f"the {photo_count} photographs after {after}"
             if photo_count > 1
-            else "the photograph after it"
+            else f"the photograph after {after}"
         )
+        if close_ups == 1:
+            opening = (
+                f" The first attached picture is a close-up of {name}'s face, "
+                f"cut from {photographs}: copy the face's details from the "
+                "close-up"
+            )
+        else:
+            opening = (
+                f" The first {close_ups} attached pictures are close-ups of "
+                f"{name}'s face, each cut from one of {photographs}: copy the "
+                "face's details from the close-ups, trusting what they agree on"
+            )
         subject_line += (
-            f" The first attached picture is a close-up of {name}'s face, cut "
-            f"from {photographs}: copy the face's details from the close-up, "
-            f"and take their hair, build and colouring from {photographs}."
+            f"{opening}, and take their hair, build and colouring from "
+            f"{photographs}."
         )
 
     prompt = f"""
