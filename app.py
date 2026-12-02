@@ -123,6 +123,7 @@ from colouring_factory.providers import (
 from colouring_factory.prompts import (
     STYLE_PRESETS,
     build_caricature_prompt,
+    PORTRAIT_EXPRESSIONS,
     build_character_portrait_prompt,
     build_paired_sheet_prompt,
     build_character_scene_prompt,
@@ -3234,9 +3235,10 @@ def _draw_character_portraits(
     *,
     count: int = 1,
     faces: tuple[bytes, ...] = (),
-) -> list[GeneratedArtwork]:
+) -> list[tuple[str, GeneratedArtwork]]:
     """Draw a character's faithful portrait from up to three photographs,
-    `count` times at once so a choice of three takes as long as one.
+    `count` times at once so a choice of three takes as long as one, each
+    with a different expression (Ollie, 2 December 2026), labelled.
 
     Uses the provider's square size, not its portrait size: a portrait is
     nothing but a face, and a face is the most badge-shaped thing Doodle draws.
@@ -3252,31 +3254,40 @@ def _draw_character_portraits(
     faces, photos = _portrait_references(
         tuple(photos), tuple(faces), spec.max_reference_images
     )
-    request = dict(
-        provider_id=provider_id,
-        api_key=api_key,
-        prompt=build_character_portrait_prompt(
-            name,
-            kind,
-            marks,
-            appearance,
-            photo_count=len(photos),
-            close_ups=len(faces),
-        ),
-        reference_images=faces + photos,
-        model=_model_for(provider_id, spec, settings),
-        size=spec.square_size,
-        quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
-    )
+    def request(expression: str) -> dict:
+        return dict(
+            provider_id=provider_id,
+            api_key=api_key,
+            prompt=build_character_portrait_prompt(
+                name,
+                kind,
+                marks,
+                appearance,
+                photo_count=len(photos),
+                close_ups=len(faces),
+                expression=expression,
+            ),
+            reference_images=faces + photos,
+            model=_model_for(provider_id, spec, settings),
+            size=spec.square_size,
+            quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
+        )
+
     if count <= 1:
-        return [refine_with_provider(**request)]
+        return [("", refine_with_provider(**request(PORTRAIT_EXPRESSIONS[1][1])))]
+    expressions = [
+        PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)] for index in range(count)
+    ]
     with ThreadPoolExecutor(max_workers=count) as pool:
-        futures = [pool.submit(refine_with_provider, **request) for _ in range(count)]
-    drawn: list[GeneratedArtwork] = []
+        futures = [
+            (label, pool.submit(refine_with_provider, **request(sentence)))
+            for label, sentence in expressions
+        ]
+    drawn: list[tuple[str, GeneratedArtwork]] = []
     failures: list[GeneratorError] = []
-    for future in futures:
+    for label, future in futures:
         try:
-            drawn.append(future.result())
+            drawn.append((label, future.result()))
         except GeneratorError as exc:
             failures.append(exc)
     if not drawn:
@@ -3322,14 +3333,21 @@ def _use_portrait(pending: dict, portrait: bytes) -> None:
         _save_new_character(pending, portrait)
 
 
-def _offer_or_use_portraits(pending: dict, artworks: list[GeneratedArtwork]) -> None:
+def _choices(pending: dict, artworks: list[tuple[str, GeneratedArtwork]]) -> dict:
+    return {
+        **pending,
+        "candidates": [artwork.image_bytes for _label, artwork in artworks],
+        "labels": [label for label, _artwork in artworks],
+    }
+
+
+def _offer_or_use_portraits(
+    pending: dict, artworks: list[tuple[str, GeneratedArtwork]]
+) -> None:
     if len(artworks) == 1:
-        _use_portrait(pending, artworks[0].image_bytes)
+        _use_portrait(pending, artworks[0][1].image_bytes)
     else:
-        st.session_state.portrait_choices = {
-            **pending,
-            "candidates": [artwork.image_bytes for artwork in artworks],
-        }
+        st.session_state.portrait_choices = _choices(pending, artworks)
     st.rerun()
 
 
@@ -3349,13 +3367,15 @@ def _render_portrait_choices() -> bool:
     st.subheader(f"Which one looks most like {pending['name']}?")
     st.caption(
         "Every picture they appear in copies their face from the one you "
-        "pick, so choose the closest likeness."
+        "pick, so choose the closest likeness. Their expression still changes "
+        "to suit each scene: a smile here does not mean smiling in every picture."
     )
-    for index, (column, candidate) in enumerate(
-        zip(st.columns(len(candidates)), candidates)
+    labels = pending.get("labels") or [""] * len(candidates)
+    for index, (column, candidate, label) in enumerate(
+        zip(st.columns(len(candidates)), candidates, labels)
     ):
         with column:
-            st.image(candidate, width="stretch")
+            st.image(candidate, width="stretch", caption=label or None)
             if st.button(
                 "Use this one",
                 key=f"pick_portrait_{index}",
@@ -3390,10 +3410,7 @@ def _render_portrait_choices() -> bool:
             except GeneratorError as exc:
                 _show_guidance(exc.code, detail=str(exc))
             else:
-                st.session_state.portrait_choices = {
-                    **pending,
-                    "candidates": [artwork.image_bytes for artwork in artworks],
-                }
+                st.session_state.portrait_choices = _choices(pending, artworks)
                 st.rerun()
     with cancel_col:
         if st.button(
