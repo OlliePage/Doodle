@@ -27,10 +27,13 @@ from colouring_factory.browser_print import print_trigger_html
 from colouring_factory.calibration import profile_from_measurements
 from colouring_factory.characters import (
     CHARACTER_KINDS,
+    DETAIL_FIELDS,
     MAX_PHOTOS,
     Character,
     character_portrait_mtime,
+    character_brief,
     characters_signature,
+    compose_brief,
     delete_character,
     list_characters,
     load_character_image,
@@ -3017,6 +3020,35 @@ CHARACTER_KIND_LABELS = dict(
 )
 
 
+# The short fields Ollie chose on 2 December 2026, beside "Always has" (the
+# old "What makes them recognisable") and "How they really look". Age and
+# height set sizes in a group scene, which nothing told the model before.
+_DETAIL_BOXES = (
+    ("age", "Age", "2"),
+    ("height", "Height", "Shorter than Naomi"),
+    ("usually", "Usually wears or carries", "A star hairclip, blue dungarees"),
+    ("never", "Never draw them with", "A fringe, freckles"),
+    ("other", "Anything else", "Loves dinosaurs, a gap in her front teeth"),
+)
+
+
+def _detail_boxes(*, key_for, character=None) -> dict[str, str]:
+    """The short description fields, returning what each now holds."""
+
+    values: dict[str, str] = {}
+    age_col, height_col = st.columns(2)
+    for (field, label, example), column in zip(
+        _DETAIL_BOXES, (age_col, height_col, st, st, st)
+    ):
+        values[field] = column.text_input(
+            label,
+            value=getattr(character, field) if character is not None else "",
+            key=key_for(field),
+            placeholder=example,
+        )
+    return values
+
+
 def _prepared_photos(uploads) -> tuple[bytes, ...]:
     """Every chosen photo, stripped and sized, or a plain refusal of too many."""
 
@@ -3098,7 +3130,7 @@ def _draw_character_caricature_as_doodle(character) -> None:
             prompt=build_caricature_prompt(
                 character.name,
                 character.kind,
-                character.marks,
+                character_brief(character),
                 character.appearance,
                 photo_count=len(photos),
             ),
@@ -3293,10 +3325,17 @@ def _render_characters_screen() -> None:
                             key=f"edit_kind_{character.id}",
                         )
                         edit_marks = st.text_area(
-                            "What makes them recognisable",
+                            "Always has",
                             value=character.marks,
                             key=f"edit_marks_{character.id}",
                             height=90,
+                            placeholder=(
+                                "Short curly hair with a side parting, "
+                                "round glasses."
+                            ),
+                        )
+                        edit_details = _detail_boxes(
+                            key_for=lambda field: f"edit_{field}_{character.id}", character=character
                         )
                         edit_appearance = st.text_area(
                             "How they really look",
@@ -3329,6 +3368,7 @@ def _render_characters_screen() -> None:
                                     ),
                                     marks=edit_marks,
                                     appearance=edit_appearance,
+                                    **edit_details,
                                 )
                                 st.rerun()
 
@@ -3371,6 +3411,10 @@ def _render_characters_screen() -> None:
                                         kind=character.kind,
                                         marks=character.marks,
                                         appearance=description,
+                                        **{
+                                            field: getattr(character, field)
+                                            for field in DETAIL_FIELDS
+                                        },
                                     )
                                     st.rerun()
 
@@ -3451,7 +3495,7 @@ def _render_characters_screen() -> None:
                                             stored_photos,
                                             character.name,
                                             character.kind,
-                                            character.marks,
+                                            character_brief(character),
                                             character.appearance,
                                         )
                             except GeneratorError as exc:
@@ -3542,11 +3586,12 @@ def _render_characters_screen() -> None:
         key="character_kind",
     )
     marks = st.text_area(
-        "What makes them recognisable",
+        "Always has",
         key="character_marks",
         height=90,
-        placeholder="Curly hair, round glasses, a gap in her front teeth.",
+        placeholder="Short curly hair with a side parting, round glasses.",
     )
+    details = _detail_boxes(key_for=lambda field: f"character_{field}")
     appearance = st.text_area(
         "How they really look",
         key="character_appearance",
@@ -3620,7 +3665,11 @@ def _render_characters_screen() -> None:
             with _mark_in_flight("busy_add_character"):
                 with st.spinner(f"Drawing {typed_name}…"):
                     artwork = _draw_character_portrait(
-                        photos, typed_name, kind, marks, appearance
+                        photos,
+                        typed_name,
+                        kind,
+                        compose_brief(typed_name, marks, **details),
+                        appearance,
                     )
         except GeneratorError as exc:
             # Nothing is saved on a decline: a character with no portrait must
@@ -3636,6 +3685,7 @@ def _render_characters_screen() -> None:
             kind=kind,
             marks=marks,
             appearance=appearance,
+            **details,
         )
         # Adding someone to the cast is its own action, not a doodle in
         # disguise: stay here, naming who was added, rather than jump to a
