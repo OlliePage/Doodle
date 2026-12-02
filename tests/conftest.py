@@ -9,3 +9,16 @@ def _isolated_doodle_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
     # write into the real ~/.doodle; tests that set DOODLE_DATA_DIR themselves
     # simply overwrite this before storage.data_root() is ever called.
     monkeypatch.setenv("DOODLE_DATA_DIR", str(tmp_path / "doodle-data"))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_scene_expressions(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every drawing with a cast now asks a text model for the faces first.
+    # Tests reach it through the app with fake keys, so stub it to its
+    # "no direction" answer; tests of the step itself call the real function
+    # imported before this fixture runs.
+    from colouring_factory import variations
+
+    monkeypatch.setattr(
+        variations, "scene_expressions", lambda scenes, names, **_: tuple("" for _ in scenes)
+    )
