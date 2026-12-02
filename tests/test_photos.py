@@ -8,7 +8,7 @@ from PIL.TiffImagePlugin import IFDRational
 
 from colouring_factory.photos import (
     SMALL_PHOTO_EDGE_PX,
-    photo_long_edge,
+    photo_size,
     prepare_photo,
 )
 
@@ -238,8 +238,8 @@ def test_a_photo_the_size_of_the_saved_ones_counts_as_small() -> None:
 
     buffer = BytesIO()
     Image.new("RGB", (480, 640), (200, 180, 160)).save(buffer, format="JPEG")
-    assert photo_long_edge(buffer.getvalue()) < SMALL_PHOTO_EDGE_PX
+    assert max(photo_size(buffer.getvalue())) < SMALL_PHOTO_EDGE_PX
 
 
 def test_an_unreadable_photo_has_no_size() -> None:
-    assert photo_long_edge(b"not a picture") is None
+    assert photo_size(b"not a picture") is None

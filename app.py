@@ -27,17 +27,20 @@ from colouring_factory.browser_print import print_trigger_html
 from colouring_factory.calibration import profile_from_measurements
 from colouring_factory.characters import (
     CHARACTER_KINDS,
+    MAX_PHOTOS,
     Character,
     character_portrait_mtime,
     characters_signature,
     delete_character,
     list_characters,
     load_character_image,
+    load_character_photos,
     load_character_portrait,
     resolve_cast,
     save_character,
     toggle_chosen,
     update_character,
+    update_character_photos,
     update_character_portrait,
 )
 from colouring_factory.demo import assets_directory, list_demo_artwork
@@ -97,7 +100,12 @@ from colouring_factory.pdf_export import (
     create_custom_page_pdf,
     create_full_page_pdf,
 )
-from colouring_factory.photos import MAX_ARTWORK_EDGE_PX, prepare_photo
+from colouring_factory.photos import (
+    MAX_ARTWORK_EDGE_PX,
+    SMALL_PHOTO_EDGE_PX,
+    photo_size,
+    prepare_photo,
+)
 from colouring_factory.preview import render_pdf_preview
 from colouring_factory.providers import (
     DEFAULT_PROVIDER,
@@ -3008,10 +3016,45 @@ CHARACTER_KIND_LABELS = dict(
 )
 
 
+def _prepared_photos(uploads) -> tuple[bytes, ...]:
+    """Every chosen photo, stripped and sized, or a plain refusal of too many."""
+
+    if len(uploads) > MAX_PHOTOS:
+        raise ValueError(
+            f"Choose up to three photos of one person. You chose {len(uploads)}."
+        )
+    return tuple(prepare_photo(upload.getvalue()) for upload in uploads)
+
+
+def _warn_small_photos(uploads) -> None:
+    """Name a small photo before anything is paid for.
+
+    All three characters saved on 31 August 2026 came from photos 480 to 640
+    pixels across, and nothing said so; Naomi's face was about 80 pixels wide.
+    A warning rather than a refusal, because sometimes it is the only photo.
+    """
+
+    for upload in uploads:
+        size = photo_size(upload.getvalue())
+        if size and max(size) < SMALL_PHOTO_EDGE_PX:
+            width, height = size
+            st.warning(
+                f"{upload.name} is only {width} × {height} pixels, so there is "
+                "little face for the drawing to copy. A full-size photo gives a "
+                "much better likeness: if your phone asks what size to send, "
+                "choose the actual or largest size.",
+                icon=":material/photo_size_select_small:",
+            )
+
+
 def _draw_character_portrait(
-    photo: bytes, name: str, kind: str, marks: str, appearance: str = ""
+    photos: tuple[bytes, ...],
+    name: str,
+    kind: str,
+    marks: str,
+    appearance: str = "",
 ) -> GeneratedArtwork:
-    """Draw one caricature from a reference photograph.
+    """Draw one caricature from up to three reference photographs.
 
     Uses the provider's square size, not its portrait size: a caricature is
     nothing but a face, and a face is the most badge-shaped thing Doodle draws.
@@ -3024,8 +3067,10 @@ def _draw_character_portrait(
     return refine_with_provider(
         provider_id=provider_id,
         api_key=api_key,
-        prompt=build_caricature_prompt(name, kind, marks, appearance),
-        reference_images=(photo,),
+        prompt=build_caricature_prompt(
+            name, kind, marks, appearance, photo_count=len(photos)
+        ),
+        reference_images=photos,
         model=_model_for(provider_id, spec, settings),
         size=spec.square_size,
         quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
@@ -3245,17 +3290,16 @@ def _render_characters_screen() -> None:
                                 ),
                             ) and not _drawing_already_in_flight(describe_busy_key):
                                 try:
-                                    stored_photo = load_character_image(
-                                        character.id, portrait=False
-                                    )
+                                    stored_photos = load_character_photos(character.id)
                                     with _mark_in_flight(describe_busy_key):
                                         with st.spinner(
                                             f"Describing {character.name}…"
                                         ):
                                             description = describe_appearance(
-                                                stored_photo,
+                                                stored_photos[0],
                                                 provider_id=provider_id,
                                                 api_key=api_key,
+                                                more_photos=stored_photos[1:],
                                             )
                                 except GeneratorError as exc:
                                     _show_guidance(exc.code, detail=str(exc))
@@ -3278,6 +3322,54 @@ def _render_characters_screen() -> None:
                                 "someone. Connect OpenAI or Google Gemini to "
                                 "redraw a portrait."
                             )
+                        # How a character saved from small photos gets
+                        # full-size ones without being deleted and added
+                        # again. Behind a button so the add form's uploader
+                        # stays the first one on the screen.
+                        photos_open_key = f"changing_photos_{character.id}"
+                        if st.button(
+                            "Change their photos",
+                            key=f"change_photos_{character.id}",
+                            width="stretch",
+                            icon=":material/photo_library:",
+                        ):
+                            st.session_state[photos_open_key] = True
+                        if st.session_state.get(photos_open_key):
+                            new_uploads = (
+                                st.file_uploader(
+                                    f"Up to three photos of {character.name}",
+                                    type=list(DROP_EXTENSIONS),
+                                    accept_multiple_files=True,
+                                    key=f"new_photos_{character.id}",
+                                )
+                                or []
+                            )
+                            _warn_small_photos(new_uploads)
+                            if st.button(
+                                "Use these photos",
+                                key=f"save_photos_{character.id}",
+                                width="stretch",
+                                disabled=not new_uploads,
+                                help=(
+                                    "Replaces the photos on file. Their "
+                                    "portrait stays as it is until you "
+                                    "redraw it."
+                                ),
+                            ):
+                                try:
+                                    prepared = _prepared_photos(new_uploads)
+                                except ValueError as exc:
+                                    st.error(str(exc))
+                                else:
+                                    update_character_photos(character.id, prepared)
+                                    st.session_state[photos_open_key] = False
+                                    st.session_state.character_notice = (
+                                        f"{character.name}'s photos are "
+                                        "changed. Redraw their portrait to "
+                                        "use them."
+                                    )
+                                    st.rerun()
+
                         redraw_busy_key = f"busy_redraw_{character.id}"
                         if st.button(
                             "Redraw their portrait",
@@ -3286,18 +3378,16 @@ def _render_characters_screen() -> None:
                             icon=":material/auto_awesome:",
                             disabled=not can_redraw,
                             help=(
-                                "Draws a fresh portrait from the photo "
+                                "Draws a fresh portrait from the photos "
                                 "already on file. Costs one generation."
                             ),
                         ) and not _drawing_already_in_flight(redraw_busy_key):
                             try:
-                                stored_photo = load_character_image(
-                                    character.id, portrait=False
-                                )
+                                stored_photos = load_character_photos(character.id)
                                 with _mark_in_flight(redraw_busy_key):
                                     with st.spinner(f"Redrawing {character.name}…"):
                                         new_portrait = _draw_character_portrait(
-                                            stored_photo,
+                                            stored_photos,
                                             character.name,
                                             character.kind,
                                             character.marks,
@@ -3329,13 +3419,13 @@ def _render_characters_screen() -> None:
     # sites in _build_generation_plan and the badge redraw — and the
     # photograph goes only here, to make that portrait and to describe them.
     st.caption(
-        "Their photograph is sent to the drawing service you have "
-        "connected, twice and now: once to draw their portrait, and once "
-        "to describe their hair, eyes and skin so drawings and colouring "
-        "match them. Check that description below and correct anything it "
-        "gets wrong. Every picture afterwards sends the portrait and those "
-        "words rather than the photograph. Removing a character deletes "
-        "the copy Doodle holds."
+        "Their photos are sent to the drawing service you have connected "
+        "twice, now: once to draw their portrait, and once to describe "
+        "their hair, eyes and skin so drawings and colouring match them. "
+        "Check that description below and correct anything it gets wrong. "
+        "Every picture afterwards sends the portrait and those words rather "
+        "than the photos. Removing a character deletes the copies Doodle "
+        "holds."
     )
 
     # Wrapped in the key the drop script looks for, so dragging a photograph
@@ -3345,23 +3435,35 @@ def _render_characters_screen() -> None:
     # homepage's stylesheet is what hides its copy, and that stylesheet is
     # never rendered on this screen.
     with st.container(key="doodle-drop-well"):
-        uploaded = st.file_uploader(
-            "Add a picture",
-            type=list(DROP_EXTENSIONS),
-            accept_multiple_files=False,
-            help="A clear photo of their face works best.",
+        uploads = (
+            st.file_uploader(
+                "Add up to three photos",
+                type=list(DROP_EXTENSIONS),
+                accept_multiple_files=True,
+                help=(
+                    "Clear, recent, full-size photos of their face. Two or "
+                    "three from different angles give a better likeness than one."
+                ),
+            )
+            or []
         )
+    _warn_small_photos(uploads)
 
-    if uploaded is not None and api_key and spec.text_model:
+    if uploads and api_key and spec.text_model:
         # Fired once per distinct photo, not on every rerun: every widget on
         # this form triggers one, and Streamlit gives no other signal that
         # the file itself, rather than some other field, is what changed.
-        photo_hash = hashlib.sha256(uploaded.getvalue()).hexdigest()
+        photo_hash = hashlib.sha256(
+            b"".join(hashlib.sha256(u.getvalue()).digest() for u in uploads)
+        ).hexdigest()
         if st.session_state.get("character_appearance_draft_hash") != photo_hash:
             try:
-                draft_photo = prepare_photo(uploaded.getvalue())
+                draft_photos = _prepared_photos(uploads)
                 draft = describe_appearance(
-                    draft_photo, provider_id=provider_id, api_key=api_key
+                    draft_photos[0],
+                    provider_id=provider_id,
+                    api_key=api_key,
+                    more_photos=draft_photos[1:],
                 )
             except (ValueError, GeneratorError):
                 # Best-effort: a photo that cannot be described yet is not a
@@ -3432,8 +3534,8 @@ def _render_characters_screen() -> None:
             # again from here bought a real parent six identical characters
             # from what he experienced as one press each.
             return
-        if not uploaded:
-            st.error("Add a picture first.")
+        if not uploads:
+            st.error("Add a photo first.")
             return
         typed_name = name.strip()
         if not typed_name:
@@ -3441,7 +3543,7 @@ def _render_characters_screen() -> None:
             return
 
         try:
-            photo = prepare_photo(uploaded.getvalue())
+            photos = _prepared_photos(uploads)
         except ValueError as exc:
             st.error(str(exc))
             return
@@ -3457,7 +3559,7 @@ def _render_characters_screen() -> None:
             with _mark_in_flight("busy_add_character"):
                 with st.spinner(f"Drawing {typed_name}…"):
                     artwork = _draw_character_portrait(
-                        photo, typed_name, kind, marks, appearance
+                        photos, typed_name, kind, marks, appearance
                     )
         except GeneratorError as exc:
             # Nothing is saved on a decline: a character with no portrait must
@@ -3466,7 +3568,8 @@ def _render_characters_screen() -> None:
             return
 
         save_character(
-            photo=photo,
+            photo=photos[0],
+            extra_photos=photos[1:],
             portrait=artwork.image_bytes,
             name=typed_name,
             kind=kind,

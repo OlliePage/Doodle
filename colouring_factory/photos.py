@@ -49,13 +49,13 @@ except ImportError:  # pragma: no cover - only in an incomplete installation.
 SMALL_PHOTO_EDGE_PX = 1000
 
 
-def photo_long_edge(photo_bytes: bytes) -> int | None:
-    """The longer side of the photo, or None when it cannot be read at all,
-    which prepare_photo reports in its own words."""
+def photo_size(photo_bytes: bytes) -> tuple[int, int] | None:
+    """Width and height as stored in the file, or None when it cannot be read
+    at all, which prepare_photo reports in its own words."""
 
     try:
         with Image.open(BytesIO(photo_bytes)) as source:
-            return max(source.size)
+            return source.size
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         return None
 

@@ -22,6 +22,7 @@ from colouring_factory.characters import (
     list_characters,
     load_character,
     load_character_image,
+    load_character_photos,
     save_character,
 )
 from colouring_factory.generators import GeneratorError
@@ -176,7 +177,7 @@ def test_choosing_a_photo_drafts_an_appearance_from_it(monkeypatch) -> None:
 
     calls = []
 
-    def fake_describe(photo, *, provider_id, api_key):
+    def fake_describe(photo, *, provider_id, api_key, more_photos=()):
         calls.append(photo)
         return DRAFT_APPEARANCE
 
@@ -626,7 +627,7 @@ def test_an_existing_character_can_be_described_from_their_stored_photo(
 
     captured = {}
 
-    def fake_describe(photo, *, provider_id, api_key):
+    def fake_describe(photo, *, provider_id, api_key, more_photos=()):
         captured["photo"] = photo
         return DRAFT_APPEARANCE
 
@@ -1910,3 +1911,141 @@ def test_a_rate_limit_while_adding_a_character_does_not_point_at_alternatives(
     captions = " ".join(str(caption.value) for caption in at.caption).lower()
     assert "alternatives" not in captions
     assert "generation form" not in captions
+
+
+def _photo(width: int, height: int, colour=(200, 150, 120)) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (width, height), colour).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+BIG_FRONT = _photo(1200, 1600)
+BIG_SIDE = _photo(1600, 1200, (120, 150, 200))
+
+
+def _press(at: AppTest, *, label: str | None = None, key: str | None = None):
+    for button in at.button:
+        if (label and button.label == label) or (key and button.key == key):
+            return button.click().run()
+    raise AssertionError(f"button {label or key} not found")
+
+
+def _capture_refine(monkeypatch) -> list[dict]:
+    calls: list[dict] = []
+
+    def fake_refine(**kwargs):
+        calls.append(kwargs)
+        return GeneratedArtwork(
+            image_bytes=OTHER_ARTWORK,
+            prompt="p",
+            provider="OpenAI",
+            model="gpt-image-2",
+        )
+
+    monkeypatch.setattr(generators, "refine_with_provider", fake_refine)
+    return calls
+
+
+def test_two_photos_both_reach_the_portrait_and_both_are_kept(monkeypatch) -> None:
+    """Ollie, 2 December 2026: two or three photos give a better
+    representation than one. That only holds if the portrait is drawn from
+    every one of them and every one is kept for the next redraw."""
+
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(
+        [("front.png", BIG_FRONT, "image/png"), ("side.png", BIG_SIDE, "image/png")]
+    )
+    at.text_input(key="character_name").set_value("Naomi").run()
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    assert len(calls) == 1
+    assert len(calls[0]["reference_images"]) == 2
+    assert "all show Naomi" in calls[0]["prompt"]
+    (naomi,) = list_characters()
+    stored = load_character_photos(naomi.id)
+    assert [Image.open(BytesIO(photo)).size for photo in stored] == [
+        (1152, 1536),
+        (1536, 1152),
+    ]
+
+
+def test_a_fourth_photo_is_refused_before_anything_is_drawn(monkeypatch) -> None:
+    calls = _capture_refine(monkeypatch)
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(
+        [(f"{n}.png", BIG_FRONT, "image/png") for n in range(4)]
+    )
+    at.text_input(key="character_name").set_value("Naomi").run()
+    at = _press(at, label="Draw them")
+
+    assert not at.exception
+    assert not calls, "a portrait was paid for with a photo too many"
+    assert not list_characters()
+    assert "three" in " ".join(str(e.value) for e in at.error).lower()
+
+
+def test_a_small_photo_is_flagged_and_a_full_size_one_is_not() -> None:
+    """All three saved characters came from 480-to-640-pixel photos without
+    anyone being told. The warning names the size, before anything is
+    drawn, and stays quiet for a photo of a decent size."""
+
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("small.png", _photo(480, 640), "image/png"))
+    at.run()
+    warnings = " ".join(str(w.value) for w in at.warning)
+    assert "480 × 640" in warnings
+    assert "full-size" in warnings
+
+    at = _characters_screen()
+    at.get("file_uploader")[0].set_value(("big.png", BIG_FRONT, "image/png"))
+    at.run()
+    assert not [w for w in at.warning if "full-size" in str(w.value)]
+
+
+def test_a_redraw_uses_every_stored_photo(monkeypatch) -> None:
+    calls = _capture_refine(monkeypatch)
+    ida_id = save_character(
+        photo=PHOTO_BYTES,
+        extra_photos=(BIG_FRONT,),
+        portrait=ARTWORK,
+        name="Ida",
+        kind="person",
+        marks="",
+    )
+
+    at = _press(_characters_screen(), key=f"redraw_character_{ida_id}")
+
+    assert not at.exception
+    assert calls[0]["reference_images"] == (PHOTO_BYTES, BIG_FRONT)
+    assert "all show Ida" in calls[0]["prompt"]
+
+
+def test_changing_the_photos_replaces_them_and_keeps_the_portrait(
+    monkeypatch,
+) -> None:
+    """How Aria, Naomi and Ollie get their full-size photos without being
+    deleted and added again. The portrait is left alone: redrawing is its
+    own paid step, offered straight afterwards."""
+
+    calls = _capture_refine(monkeypatch)
+    ida_id = save_character(
+        photo=PHOTO_BYTES, portrait=ARTWORK, name="Ida", kind="person", marks=""
+    )
+
+    at = _press(_characters_screen(), key=f"change_photos_{ida_id}")
+    uploader = next(
+        u for u in at.get("file_uploader") if u.key == f"new_photos_{ida_id}"
+    )
+    uploader.set_value(
+        [("front.png", BIG_FRONT, "image/png"), ("side.png", BIG_SIDE, "image/png")]
+    )
+    at.run()
+    at = _press(at, key=f"save_photos_{ida_id}")
+
+    assert not at.exception
+    assert not calls
+    assert len(load_character_photos(ida_id)) == 2
+    assert load_character_image(ida_id) == ARTWORK
+    assert "redraw" in " ".join(str(s.value) for s in at.success).lower()
