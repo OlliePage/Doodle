@@ -1005,7 +1005,12 @@ LIKENESS_DIRECTION = (
     "is longer or narrower than a typical face of their age. "
     "It is not a generic cute child or a stock cartoon face. Spend the "
     "detail on the face and hair and keep their clothes plain: scenes dress "
-    "them for the occasion."
+    "them for the occasion. "
+    # Added 2 December 2026: every one of Aria's portraits wore the fruit-print
+    # dress her description mentioned. Descriptions written before clothes
+    # were left out of them, and ones typed by hand, can still name clothes.
+    "Clothes in the photographs or the description are only what they wore "
+    "that day: do not copy their pattern or print."
 )
 
 # One per portrait drawn for a parent to pick from, so the three differ in

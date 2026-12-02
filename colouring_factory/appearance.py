@@ -19,8 +19,9 @@ _APPEARANCE_INSTRUCTION = (
     "factual sentences, what this person or thing actually looks like: "
     "hair colour and texture, eye colour, skin tone, and any other feature "
     "that would matter to someone drawing and colouring a picture of them "
-    "— glasses, freckles, a favourite jumper, or a toy's worn patches and "
-    "ribbon colour. Write the way a person would describe a friend to "
+    "— glasses, freckles, or a toy's worn patches and ribbon colour. Leave "
+    "out a person's clothes: they change from day to day, and each picture "
+    "dresses them for its own scene. Write the way a person would describe a friend to "
     "someone drawing them, not the way a system logs attributes. Reply "
     "with only the description, nothing else."
 )

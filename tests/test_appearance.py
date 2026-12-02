@@ -267,3 +267,13 @@ def test_a_reply_with_the_wrong_number_of_boxes_finds_none(monkeypatch) -> None:
     )
 
     assert boxes == [None, None]
+def test_the_description_leaves_out_a_persons_clothes() -> None:
+    """Ollie, 2 December 2026: a description naming Aria's fruit-print dress
+    put that dress in every portrait."""
+
+    from colouring_factory.appearance import _instruction
+
+    for count in (1, 3):
+        instruction = _instruction(count)
+        assert "Leave out a person's clothes" in instruction
+        assert "favourite jumper" not in instruction

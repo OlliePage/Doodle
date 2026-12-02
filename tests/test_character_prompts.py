@@ -709,3 +709,12 @@ def test_the_expression_is_its_own_instruction_and_allowed_to_be_bold() -> None:
     )
     assert PORTRAIT_EXPRESSIONS[2][1] in expression_line
     assert "even if they never pull this face in the photographs" in expression_line
+def test_the_portrait_does_not_copy_the_clothes_it_is_told_about() -> None:
+    """All of Aria's portraits wore the fruit-print dress her description
+    mentioned, although the direction asked for plain clothes."""
+
+    prompt = build_character_portrait_prompt(
+        "Aria", "person", "", "She often wears a blue dress with fruit prints."
+    )
+
+    assert "do not copy their pattern or print" in prompt
