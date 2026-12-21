@@ -119,6 +119,8 @@ def test_a_topic_is_turned_into_words_by_the_text_model(monkeypatch, drawn) -> N
         asked.append(instruction)
         if "title" in instruction:
             return '"Down on the Farm!"'
+        if "what to draw" in instruction:
+            return '["cat = cat", "dog = dog", "hen = hen", "cow = cow", "pig = pig"]'
         return '["cat", "dog", "hen", "cow", "pig", "fox"]'
 
     monkeypatch.setattr(wordsearch_words, "_openai_text", fake_text)
@@ -129,7 +131,8 @@ def test_a_topic_is_turned_into_words_by_the_text_model(monkeypatch, drawn) -> N
     sheet = at.session_state["ws_sheet"]
     # The quotation marks are stripped; the exclamation mark is kept.
     assert sheet["title"] == "Down on the Farm!"
-    assert len(asked) == 2 and all("farm animals" in a for a in asked)
+    # The words, the title and what each word means, all told the topic.
+    assert len(asked) == 3 and all("farm animals" in a for a in asked)
     # 4-5 years takes five words, so the sixth the model offered is dropped.
     assert [d for d, _l in sheet["words"]] == ["cat", "dog", "hen", "cow", "pig"]
 
@@ -436,3 +439,212 @@ def test_tapping_the_chosen_orientation_again_does_not_clear_it(drawn) -> None:
     assert not at.exception
     assert at.segmented_control(key="ws_orientation").value == "Portrait"
     assert not _preview_is_landscape(at)
+
+
+def _text_model(monkeypatch, meanings: dict[str, str]) -> list[str]:
+    """A stand-in text model that titles sheets and knows these meanings."""
+
+    asked: list[str] = []
+
+    def answer(model, api_key, instruction):
+        if "title" in instruction:
+            return "Our Family"
+        asked.append(instruction)
+        pairs = ", ".join(f'"{w} = {m}"' for w, m in meanings.items())
+        return f"[{pairs}]"
+
+    monkeypatch.setattr(wordsearch_words, "_openai_text", answer)
+    return asked
+
+
+MEANINGS = {"mummy": "smiling mother", "daddy": "daddy", "baby": "baby"}
+
+
+def test_mummy_on_a_family_sheet_is_drawn_as_a_mother(monkeypatch, drawn) -> None:
+    # Ollie's sheet: she was drawn as an Egyptian mummy, in bandages.
+    asked = _text_model(monkeypatch, MEANINGS)
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+
+    assert not at.exception
+    assert len(drawn) == 3
+    assert any("smiling mother" in prompt for prompt in drawn)
+    assert not any("mummy" in prompt for prompt in drawn)
+    # The child still looks for the word itself.
+    assert "mummy" in at.session_state["ws_sheet"]["puzzle"].placed
+
+    # The meaning belongs to the sheet: another grid, and opening it again
+    # from History, neither ask nor draw a second time.
+    (item,) = list_library_items()
+    assert item["metadata"]["meanings"] == MEANINGS
+    at.button(key="ws_make_another").click().run()
+    at.button(key="top_new_wordsearch").click().run()
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+    assert not at.exception
+    assert at.session_state["screen"] == "wordsearch_result"
+    assert len(asked) == 1
+    assert len(drawn) == 3
+
+
+def test_an_older_sheet_is_put_right_when_it_is_opened(monkeypatch, drawn) -> None:
+    # Made while the text model was out of reach, as sheets from before
+    # meanings existed also look: the words alone, and a picture of each.
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+    assert any("mummy" in prompt for prompt in drawn)
+    assert any("could not check" in str(w.value) for w in at.warning)
+    (item,) = list_library_items()
+    assert "meanings" not in item["metadata"]
+    at.button(key="top_new_wordsearch").click().run()
+
+    asked = _text_model(monkeypatch, MEANINGS)
+    for _ in range(2):
+        at.button(key="home_history_link").click().run()
+        at.button(key=f"history_open_{item['id']}").click().run()
+        assert not at.exception
+        assert not any("could not check" in str(w.value) for w in at.warning)
+        at.button(key="top_new_wordsearch").click().run()
+
+    # Asked once and kept; only the picture that was wrong is drawn again.
+    assert len(asked) == 1
+    assert len(drawn) == 4 and "smiling mother" in drawn[-1]
+    (item,) = list_library_items()
+    assert item["metadata"]["meanings"] == MEANINGS
+
+
+def test_an_older_sheet_put_right_leaves_no_old_page_behind(monkeypatch, drawn) -> None:
+    from colouring_factory.storage import load_doodle
+
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+    (item,) = list_library_items()
+    old_page = load_doodle(item["id"])["raw"]
+    at.button(key="top_new_wordsearch").click().run()
+
+    _text_model(monkeypatch, MEANINGS)
+    monkeypatch.setattr(
+        generators,
+        "generate_with_provider",
+        lambda **kwargs: [
+            GeneratedArtwork(_other_picture(), kwargs["prompts"][0], "openai", "m")
+        ],
+    )
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+
+    new_page = at.session_state["ws_sheet"]["preview"]
+    assert new_page != old_page
+    saved = load_doodle(item["id"])
+    assert saved["raw"] == saved["processed"] == new_page
+    assert at.session_state["current_raw"] == new_page
+    assert len(list_library_items()) == 1
+
+
+def test_an_older_page_stands_until_every_new_picture_is_drawn(
+    monkeypatch, drawn
+) -> None:
+    from colouring_factory.generators import GeneratorError
+    from colouring_factory.storage import load_doodle
+
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+    (item,) = list_library_items()
+    before = load_doodle(item["id"])
+    at.button(key="top_new_wordsearch").click().run()
+
+    asked = _text_model(monkeypatch, MEANINGS)
+    working = generators.generate_with_provider
+
+    def out_of_credit(**kwargs):
+        raise GeneratorError("no credit", code="billing")
+
+    monkeypatch.setattr(generators, "generate_with_provider", out_of_credit)
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+
+    assert not at.exception
+    halfway = load_doodle(item["id"])
+    assert halfway["raw"] == before["raw"]
+    assert halfway["processed"] == before["processed"]
+    at.button(key="top_new_wordsearch").click().run()
+
+    monkeypatch.setattr(
+        generators,
+        "generate_with_provider",
+        lambda **kwargs: [
+            GeneratedArtwork(_other_picture(), art.prompt, art.provider, art.model)
+            for art in working(**kwargs)
+        ],
+    )
+    for _ in range(2):
+        at.button(key="home_history_link").click().run()
+        at.button(key=f"history_open_{item['id']}").click().run()
+        assert not at.exception
+        at.button(key="top_new_wordsearch").click().run()
+
+    after = load_doodle(item["id"])
+    assert after["raw"] == after["processed"] != before["raw"]
+    # The meanings were kept from the first attempt. Asked for again, they come
+    # back worded differently, and pictures already paid for no longer match.
+    assert len(asked) == 1
+    assert len(drawn) == 4
+    assert set(after["metadata"]) == {*before["metadata"], "meanings"}
+
+
+def _other_picture() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (300, 300), "white")
+    ImageDraw.Draw(image).ellipse((40, 40, 260, 260), outline="black", width=12)
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def test_a_saved_character_on_the_sheet_is_described_to_the_model(
+    monkeypatch, drawn
+) -> None:
+    # Told only "Aria (person)", the model guessed, and Ollie's daughter was
+    # drawn as a boy in glasses.
+    from colouring_factory.characters import save_character
+
+    for name, looks in (
+        ("Aria", "She has straight hair in a loose ponytail."),
+        ("Biscuit", "A spaniel with a torn ear."),
+    ):
+        save_character(
+            photo=_other_picture(),
+            portrait=_other_picture(),
+            name=name,
+            kind="person",
+            marks="a silver bracelet",
+            appearance=looks,
+            usually="round glasses",
+            never="a hat",
+        )
+    asked = _text_model(
+        monkeypatch, {"aria": "girl with a loose ponytail", "daddy": "daddy"}
+    )
+    at = _make(_word_search_home(), "aria, daddy")
+
+    assert not at.exception
+    (question,) = asked
+    assert "- Aria (person). " in question
+    assert "She has straight hair in a loose ponytail." in question
+    # What a parent typed counts for as much as what a model saw in a photo.
+    assert "silver bracelet" in question
+    assert "round glasses" in question and "a hat" in question
+    # Nobody else's description is needed, so it is not sent.
+    assert "Biscuit" not in question and "spaniel" not in question
+
+
+def test_a_sheet_without_pictures_does_not_ask_what_words_mean(
+    monkeypatch, drawn
+) -> None:
+    asked = _text_model(monkeypatch, MEANINGS)
+    at = _word_search_home()
+    at.toggle(key="ws_pictures").set_value(False).run()
+    at = _make(at, "mummy, daddy, baby")
+
+    assert at.session_state["screen"] == "wordsearch_result"
+    assert asked == [] and drawn == []
+    assert not at.warning

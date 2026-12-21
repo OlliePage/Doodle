@@ -420,6 +420,82 @@ def words_for_topic(
     return words
 
 
+_MEANING_INSTRUCTION = (
+    "These words are printed together on one word search for a small child in "
+    "Britain, each beside a little outline drawing for them to colour in.{topic}\n"
+    "Words: {words}\n{people}"
+    "Read the list as a whole and work out what each word means here: choose "
+    "the meaning that belongs with the other words. Then say what to draw. "
+    "The artist sees only your phrase, never the word or the list.\n"
+    "- Most words need no help. If the word alone would get the right drawing, "
+    "repeat it exactly, as with cat, house, doctor or snow.\n"
+    "- Help a word when it has another well-known meaning that could be drawn "
+    "by mistake, however plain the list makes it: mummy is a mother or an "
+    "Egyptian, a bat is for cricket or has wings, and a tree on a Christmas "
+    "list is a Christmas tree. Use two to six plain words that can mean only "
+    "one thing, for one person, animal or object.\n"
+    "- A name means a person, unless the list or topic says otherwise. Say what "
+    "they look like, never the name: a girl, boy, woman or man, not just a "
+    "person, and one thing about their hair, glasses or clothes that nobody "
+    "else on the list has. Where the family has described them, go by that.\n"
+    "- No colours, no writing, and nothing frightening.\n"
+    "- Give every word a different phrase.\n"
+    'Reply with only a JSON array of strings, each written "word = phrase".'
+)
+_LONGEST_MEANING = 80
+
+
+def meanings_for_sheet(
+    words: list[str],
+    *,
+    topic: str = "",
+    people: list[str] | tuple[str, ...] = (),
+    provider_id: str,
+    api_key: str,
+) -> dict[str, str] | None:
+    """What to draw for each word, given the words it is printed with.
+
+    A picture used to be asked for by its word alone, so MUMMY beside DADDY
+    came back as an Egyptian mummy. None means the meanings could not be worked
+    out, which is not the same as every word being plain: the caller can say
+    so, and ask again another time.
+    """
+
+    spec = get_provider(provider_id)
+    if not spec.text_model or not api_key.strip():
+        return None
+    instruction = _MEANING_INSTRUCTION.format(
+        topic=f" The topic is: {topic.strip()}." if topic.strip() else "",
+        words=", ".join(words),
+        people=(
+            "People and pets this family has told us about:\n"
+            + "".join(f"- {person}\n" for person in people)
+            if people
+            else ""
+        ),
+    )
+    ask = _google_text if spec.id == "google" else _openai_text
+    found: dict[str, str] = {}
+    # Asked again if a word was missed. Half an answer is no answer: saved with
+    # the sheet, it would leave the missed word wrong for good.
+    for _attempt in range(2):
+        try:
+            lines = _extract_json_array(
+                ask(spec.text_model, api_key.strip(), instruction)
+            )
+        except Exception:
+            return None
+        for line in lines:
+            word, _equals, phrase = line.partition("=")
+            # The picture prompt supplies its own "a single".
+            phrase = re.sub(r"^(a|an|the)\s+", "", " ".join(phrase.split()), flags=re.I)
+            if phrase and len(phrase) <= _LONGEST_MEANING:
+                found.setdefault(word.strip().lower(), phrase)
+        if all(word.lower() in found for word in words):
+            return {word: found[word.lower()] for word in words}
+    return None
+
+
 TITLE_LIMIT = 28
 
 _TITLE_INSTRUCTION = (

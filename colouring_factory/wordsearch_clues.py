@@ -16,9 +16,9 @@ _CLEAN = ProcessingOptions(despeckle_size=3)
 _MAX_AT_ONCE = 4
 
 
-def clue_prompt(word: str) -> str:
+def clue_prompt(subject: str) -> str:
     return (
-        f"A single {word}, centred, as a simple colouring-book drawing for a young "
+        f"A single {subject}, centred, as a simple colouring-book drawing for a young "
         "child. Thick, clean black outlines on a plain white background. No "
         "background scenery, no text or letters, no shading, no grey."
     )
@@ -30,18 +30,18 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "clue"
 
 
-def _cache_path(word: str, provider_id: str, model: str) -> Path:
+def _cache_path(subject: str, provider_id: str, model: str) -> Path:
     return (
         data_root()
         / "clue_cache"
         / _slug(provider_id)
         / _slug(model)
-        / f"{_slug(word)}.png"
+        / f"{_slug(subject)}.png"
     )
 
 
-def clue_picture(word: str, *, provider_id: str, model: str, api_key: str) -> bytes:
-    path = _cache_path(word, provider_id, model)
+def clue_picture(subject: str, *, provider_id: str, model: str, api_key: str) -> bytes:
+    path = _cache_path(subject, provider_id, model)
     if path.is_file():
         return path.read_bytes()
 
@@ -51,7 +51,7 @@ def clue_picture(word: str, *, provider_id: str, model: str, api_key: str) -> by
     artworks = generators.generate_with_provider(
         provider_id=provider_id,
         api_key=api_key,
-        prompts=[clue_prompt(word)],
+        prompts=[clue_prompt(subject)],
         model=model,
         size=spec.square_size,
         quality="low",
@@ -67,16 +67,31 @@ def clue_picture(word: str, *, provider_id: str, model: str, api_key: str) -> by
 
 
 def clue_pictures(
-    words: list[str], *, provider_id: str, model: str, api_key: str
+    words: list[str],
+    *,
+    meanings: dict[str, str] | None = None,
+    provider_id: str,
+    model: str,
+    api_key: str,
 ) -> dict[str, bytes | None]:
-    def draw(word: str) -> bytes | None:
+    """A picture for each word, drawn and kept by what the word means.
+
+    Kept by spelling, the first MUMMY ever drawn was the picture for every
+    later one, whichever kind the sheet was about.
+    """
+
+    def draw(subject: str) -> bytes | None:
         try:
             return clue_picture(
-                word, provider_id=provider_id, model=model, api_key=api_key
+                subject, provider_id=provider_id, model=model, api_key=api_key
             )
         except (GeneratorError, ValueError):
             # One missing picture must not stop the sheet being made.
             return None
 
+    subject_of = {word: (meanings or {}).get(word, word) for word in words}
+    # Each once, so two words meaning the same are not both paid for.
+    subjects = list(dict.fromkeys(subject_of.values()))
     with ThreadPoolExecutor(max_workers=_MAX_AT_ONCE) as pool:
-        return dict(zip(words, pool.map(draw, words)))
+        pictures = dict(zip(subjects, pool.map(draw, subjects)))
+    return {word: pictures[subject] for word, subject in subject_of.items()}

@@ -54,7 +54,10 @@ PROVIDERS: dict[str, ProviderSpec] = {
         key_placeholder="sk-proj-…",
         description="Best prompt-following and the simplest starting point.",
         billing_note="ChatGPT and the API are billed separately. API billing must be enabled.",
-        text_model="gpt-5-mini",
+        # OpenAI shut gpt-5-mini down on 11 December 2026 and named this as its
+        # replacement. Nearly every use of it falls back quietly, so word lists,
+        # titles, scene ideas and photo descriptions all got worse unannounced.
+        text_model="gpt-6.1-terra",
         supports_seed=False,
         setup_hint=(
             "On the OpenAI page, create a new secret key, name it Doodle, and copy it "

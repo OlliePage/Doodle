@@ -160,7 +160,9 @@ def update_doodle(
     item_id: str,
     *,
     title: str | None = None,
+    raw_image: bytes | None = None,
     processed_image: bytes | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     folder = _item_folder(item_id)
     payload = _read_metadata(folder)
@@ -168,6 +170,12 @@ def update_doodle(
         payload["title"] = title.strip() or "Untitled artwork"
     if processed_image is not None:
         (folder / "processed.png").write_bytes(processed_image)
+    if raw_image is not None:
+        (folder / "raw.png").write_bytes(raw_image)
+        # record_doodle knows a picture it has already kept by this.
+        payload["raw_sha256"] = hashlib.sha256(raw_image).hexdigest()
+    if metadata is not None:
+        payload["metadata"] = metadata
     _write_metadata(folder, payload)
 
 
