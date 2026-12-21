@@ -19,6 +19,8 @@ class ProviderSpec:
     description: str
     billing_note: str
     text_model: str = ""
+    # Tried in order once text_model has been withdrawn (see model_watch.py).
+    text_backups: tuple[str, ...] = ()
     supports_seed: bool = False
     # Kept per provider rather than branched on in the interface, where a
     # two-way if/else silently gave Gemini users Recraft's instructions.
@@ -48,7 +50,9 @@ PROVIDERS: dict[str, ProviderSpec] = {
         billing_url="https://platform.openai.com/settings/organization/billing/overview",
         docs_url="https://developers.openai.com/api/docs/guides/image-generation",
         default_model="gpt-image-2",
-        models=("gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini"),
+        # gpt-image-2 ends on 10 February 2027; OpenAI names the 2.6 pair as its
+        # replacements. The 1.5 and mini that were here went on 1 December 2026.
+        models=("gpt-image-2", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"),
         portrait_size="1024x1536",
         square_size="1024x1024",
         key_placeholder="sk-proj-…",
@@ -58,6 +62,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         # replacement. Nearly every use of it falls back quietly, so word lists,
         # titles, scene ideas and photo descriptions all got worse unannounced.
         text_model="gpt-6.1-terra",
+        text_backups=("gpt-6-luna",),
         supports_seed=False,
         setup_hint=(
             "On the OpenAI page, create a new secret key, name it Doodle, and copy it "

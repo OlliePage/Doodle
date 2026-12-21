@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .generators import GOOGLE_ENDPOINT, GeneratorError
+from .model_watch import ask_text, record_problem
 from .models import GeneratedArtwork
 from .providers import get_provider
 
@@ -161,10 +162,8 @@ def written_briefs(
 
     instruction = _BRIEF_INSTRUCTION.format(count=count, concept=concept)
     try:
-        if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
-        else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+        ask = _google_text if spec.id == "google" else _openai_text
+        reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
     except GeneratorError:
         raise
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
@@ -212,7 +211,14 @@ def build_variation_briefs(
 
     try:
         return written_briefs(concept, count, provider_id=provider_id, api_key=api_key)
-    except (GeneratorError, ValueError):
+    except (GeneratorError, ValueError) as exc:
+        record_problem(
+            "alternatives",
+            "The alternatives follow Doodle's own set variations, so they may look "
+            "more alike.",
+            exc,
+            provider_id,
+        )
         return axis_briefs(concept, count)
 
 
@@ -233,6 +239,8 @@ def split_pairing_results(
     if pairing_completed:
         return list(artworks[:-1]), artworks[-1]
     return list(artworks), None
+
+
 # Ollie, 2 December 2026: when a scene's idea says nothing about faces, the
 # image model fell back on the portrait's smile, or a mild pleasant look. A
 # text model picks what each character would feel at that moment first, and
@@ -250,6 +258,9 @@ _EXPRESSIONS_INSTRUCTION = (
     "Reply with only a JSON array of exactly {count} strings, one per scene in "
     'order, each naming every character, for example ["Aria: ...  Naomi: ..."].'
 )
+
+
+_FACES_UNPLANNED = "Nobody's expression was planned, so the faces may look alike."
 
 
 def scene_expressions(
@@ -275,13 +286,13 @@ def scene_expressions(
         count=len(scenes),
     )
     try:
-        if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
-        else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+        ask = _google_text if spec.id == "google" else _openai_text
+        reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
         directions = _extract_json_array(reply)
-    except Exception:
+    except Exception as exc:
+        record_problem("faces", _FACES_UNPLANNED, exc, provider_id)
         return nothing
     if len(directions) != len(scenes):
+        record_problem("faces", _FACES_UNPLANNED, None, provider_id)
         return nothing
     return tuple(directions)

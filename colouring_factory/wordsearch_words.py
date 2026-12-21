@@ -1,6 +1,7 @@
 import re
 
 from .generators import GeneratorError
+from .model_watch import ask_text, record_problem
 from .providers import get_provider
 from .variations import _extract_json_array, _google_text, _openai_text
 
@@ -379,11 +380,10 @@ def _ask_text_model(
     instruction = _INSTRUCTION.format(
         count=count, topic=topic, min_len=min_len, max_len=max_len
     )
-    if spec.id == "google":
-        reply = _google_text(spec.text_model, api_key.strip(), instruction)
-    else:
-        reply = _openai_text(spec.text_model, api_key.strip(), instruction)
-    return _extract_json_array(reply)
+    ask = _google_text if spec.id == "google" else _openai_text
+    return _extract_json_array(
+        ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+    )
 
 
 def words_for_topic(
@@ -397,21 +397,30 @@ def words_for_topic(
 ) -> list[str]:
     topic = topic.strip()
     words: list[str] = []
+    fault: Exception | None = None
     try:
         # Spares, because the model's words are filtered and may repeat.
         candidates = _ask_text_model(
             topic, word_count + 4, min_len, max_len, provider_id, api_key
         )
         words = _clean(candidates, min_len=min_len, max_len=max_len)
-    except Exception:
+    except Exception as exc:
         # Any provider failure still leaves the built-in lists to fall back on.
-        words = []
+        fault = exc
     if words:
         return words
 
     key = _built_in_key(topic)
     if key:
         words = _clean(BUILT_IN_TOPICS[key], min_len=min_len, max_len=max_len)
+    record_problem(
+        "words",
+        "The words came from Doodle's built-in list."
+        if words
+        else f'Doodle could not think of words about "{topic}".',
+        fault,
+        provider_id,
+    )
     if not words:
         raise GeneratorError(
             f'Doodle has no words for "{topic}". Type your own words instead.',
@@ -443,6 +452,7 @@ _MEANING_INSTRUCTION = (
     'Reply with only a JSON array of strings, each written "word = phrase".'
 )
 _LONGEST_MEANING = 80
+_MEANINGS_UNKNOWN = "Doodle could not check what the words mean together."
 
 
 def meanings_for_sheet(
@@ -481,9 +491,10 @@ def meanings_for_sheet(
     for _attempt in range(2):
         try:
             lines = _extract_json_array(
-                ask(spec.text_model, api_key.strip(), instruction)
+                ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
             )
-        except Exception:
+        except Exception as exc:
+            record_problem("meanings", _MEANINGS_UNKNOWN, exc, provider_id)
             return None
         for line in lines:
             word, _equals, phrase = line.partition("=")
@@ -493,10 +504,12 @@ def meanings_for_sheet(
                 found.setdefault(word.strip().lower(), phrase)
         if all(word.lower() in found for word in words):
             return {word: found[word.lower()] for word in words}
+    record_problem("meanings", _MEANINGS_UNKNOWN, None, provider_id)
     return None
 
 
 TITLE_LIMIT = 28
+_PLAIN_TITLE = "The title is a plain one."
 
 _TITLE_INSTRUCTION = (
     "Write a short, cheerful title for a children's word search printed at "
@@ -545,13 +558,13 @@ def title_for_sheet(
         return fallback
     instruction = _TITLE_INSTRUCTION.format(about=about, limit=TITLE_LIMIT)
     try:
-        if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
-        else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
-    except Exception:
+        ask = _google_text if spec.id == "google" else _openai_text
+        reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+    except Exception as exc:
+        record_problem("title", _PLAIN_TITLE, exc, provider_id)
         return fallback
     title = _tidy_title(reply.splitlines()[0] if reply.strip() else "")
     if not title or len(title) > TITLE_LIMIT:
+        record_problem("title", _PLAIN_TITLE, None, provider_id)
         return fallback
     return title

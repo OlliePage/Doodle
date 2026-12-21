@@ -12,6 +12,19 @@ def _isolated_doodle_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
 
 
 @pytest.fixture(autouse=True)
+def _no_real_model_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The homepage asks OpenAI for its models' end dates once a day, and tests
+    # open the homepage with fake keys.
+    from colouring_factory import model_watch
+    from colouring_factory.generators import GeneratorError
+
+    def offline(api_key, *, timeout):
+        raise GeneratorError("offline", code="network")
+
+    monkeypatch.setattr(model_watch, "model_end_dates", offline)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_scene_expressions(monkeypatch: pytest.MonkeyPatch) -> None:
     # Every drawing with a cast now asks a text model for the faces first.
     # Tests reach it through the app with fake keys, so stub it to its
@@ -20,5 +33,7 @@ def _no_real_scene_expressions(monkeypatch: pytest.MonkeyPatch) -> None:
     from colouring_factory import variations
 
     monkeypatch.setattr(
-        variations, "scene_expressions", lambda scenes, names, **_: tuple("" for _ in scenes)
+        variations,
+        "scene_expressions",
+        lambda scenes, names, **_: tuple("" for _ in scenes),
     )
