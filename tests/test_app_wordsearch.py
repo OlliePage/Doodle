@@ -129,7 +129,8 @@ def test_a_topic_is_turned_into_words_by_the_text_model(monkeypatch, drawn) -> N
     sheet = at.session_state["ws_sheet"]
     # The quotation marks are stripped; the exclamation mark is kept.
     assert sheet["title"] == "Down on the Farm!"
-    assert len(asked) == 2 and all("farm animals" in a for a in asked)
+    # The words, the title and what each word means, all told the topic.
+    assert len(asked) == 3 and all("farm animals" in a for a in asked)
     # 4-5 years takes five words, so the sixth the model offered is dropped.
     assert [d for d, _l in sheet["words"]] == ["cat", "dog", "hen", "cow", "pig"]
 
@@ -436,3 +437,86 @@ def test_tapping_the_chosen_orientation_again_does_not_clear_it(drawn) -> None:
     assert not at.exception
     assert at.segmented_control(key="ws_orientation").value == "Portrait"
     assert not _preview_is_landscape(at)
+
+
+def _text_model(monkeypatch, meanings: dict[str, str]) -> list[str]:
+    """A stand-in text model that titles sheets and knows these meanings."""
+
+    asked: list[str] = []
+
+    def answer(model, api_key, instruction):
+        if "title" in instruction:
+            return "Our Family"
+        asked.append(instruction)
+        pairs = ", ".join(f'"{w} = {m}"' for w, m in meanings.items())
+        return f"[{pairs}]"
+
+    monkeypatch.setattr(wordsearch_words, "_openai_text", answer)
+    return asked
+
+
+MEANINGS = {"mummy": "smiling mother", "daddy": "daddy", "baby": "baby"}
+
+
+def test_mummy_on_a_family_sheet_is_drawn_as_a_mother(monkeypatch, drawn) -> None:
+    # Ollie's sheet: she was drawn as an Egyptian mummy, in bandages.
+    asked = _text_model(monkeypatch, MEANINGS)
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+
+    assert not at.exception
+    assert len(drawn) == 3
+    assert any("smiling mother" in prompt for prompt in drawn)
+    assert not any("mummy" in prompt for prompt in drawn)
+    # The child still looks for the word itself.
+    assert "mummy" in at.session_state["ws_sheet"]["puzzle"].placed
+
+    # The meaning belongs to the sheet: another grid, and opening it again
+    # from History, neither ask nor draw a second time.
+    (item,) = list_library_items()
+    assert item["metadata"]["meanings"] == MEANINGS
+    at.button(key="ws_make_another").click().run()
+    at.button(key="top_new_wordsearch").click().run()
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+    assert not at.exception
+    assert at.session_state["screen"] == "wordsearch_result"
+    assert len(asked) == 1
+    assert len(drawn) == 3
+
+
+def test_an_older_sheet_is_put_right_when_it_is_opened(monkeypatch, drawn) -> None:
+    # Made while the text model was out of reach, as sheets from before
+    # meanings existed also look: the words alone, and a picture of each.
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+    assert any("mummy" in prompt for prompt in drawn)
+    assert any("could not check" in str(w.value) for w in at.warning)
+    (item,) = list_library_items()
+    assert "meanings" not in item["metadata"]
+    at.button(key="top_new_wordsearch").click().run()
+
+    asked = _text_model(monkeypatch, MEANINGS)
+    for _ in range(2):
+        at.button(key="home_history_link").click().run()
+        at.button(key=f"history_open_{item['id']}").click().run()
+        assert not at.exception
+        assert not any("could not check" in str(w.value) for w in at.warning)
+        at.button(key="top_new_wordsearch").click().run()
+
+    # Asked once and kept; only the picture that was wrong is drawn again.
+    assert len(asked) == 1
+    assert len(drawn) == 4 and "smiling mother" in drawn[-1]
+    (item,) = list_library_items()
+    assert item["metadata"]["meanings"] == MEANINGS
+
+
+def test_a_sheet_without_pictures_does_not_ask_what_words_mean(
+    monkeypatch, drawn
+) -> None:
+    asked = _text_model(monkeypatch, MEANINGS)
+    at = _word_search_home()
+    at.toggle(key="ws_pictures").set_value(False).run()
+    at = _make(at, "mummy, daddy, baby")
+
+    assert at.session_state["screen"] == "wordsearch_result"
+    assert asked == [] and drawn == []
+    assert not at.warning

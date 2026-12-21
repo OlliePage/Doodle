@@ -161,6 +161,7 @@ def update_doodle(
     *,
     title: str | None = None,
     processed_image: bytes | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     folder = _item_folder(item_id)
     payload = _read_metadata(folder)
@@ -168,6 +169,8 @@ def update_doodle(
         payload["title"] = title.strip() or "Untitled artwork"
     if processed_image is not None:
         (folder / "processed.png").write_bytes(processed_image)
+    if metadata is not None:
+        payload["metadata"] = metadata
     _write_metadata(folder, payload)
 
 

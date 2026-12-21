@@ -420,6 +420,78 @@ def words_for_topic(
     return words
 
 
+_MEANING_INSTRUCTION = (
+    "These words are printed together on one word search for a small child in "
+    "Britain, each beside a little outline drawing for them to colour in.{topic}\n"
+    "Words: {words}\n{people}"
+    "Read the list as a whole and work out what each word means here: choose "
+    "the meaning that belongs with the other words. Then say what to draw. "
+    "The artist sees only your phrase, never the word or the list.\n"
+    "- Most words need no help. If the word alone would get the right drawing, "
+    "repeat it exactly, as with cat, house, doctor or snow.\n"
+    "- Help a word when it has another well-known meaning that could be drawn "
+    "by mistake, however plain the list makes it: mummy is a mother or an "
+    "Egyptian, a bat is for cricket or has wings, and a tree on a Christmas "
+    "list is a Christmas tree. Use two to six plain words that can mean only "
+    "one thing, for one person, animal or object.\n"
+    "- A name means a person, unless the list or topic says otherwise. Say what "
+    "they look like, never the name, and make each one easy to tell apart by "
+    "hair, glasses or clothes.\n"
+    "- No colours, no writing, and nothing frightening.\n"
+    "- Give every word a different phrase.\n"
+    'Reply with only a JSON array of strings, each written "word = phrase".'
+)
+_LONGEST_MEANING = 80
+
+
+def meanings_for_sheet(
+    words: list[str],
+    *,
+    topic: str = "",
+    people: list[str] | tuple[str, ...] = (),
+    provider_id: str,
+    api_key: str,
+) -> dict[str, str] | None:
+    """What to draw for each word, given the words it is printed with.
+
+    A picture used to be asked for by its word alone, so MUMMY beside DADDY
+    came back as an Egyptian mummy. None means the meanings could not be worked
+    out, which is not the same as every word being plain: the caller can say
+    so, and ask again another time.
+    """
+
+    spec = get_provider(provider_id)
+    if not spec.text_model or not api_key.strip():
+        return None
+    instruction = _MEANING_INSTRUCTION.format(
+        topic=f" The topic is: {topic.strip()}." if topic.strip() else "",
+        words=", ".join(words),
+        people=(
+            f"People and pets this family has told us about: {', '.join(people)}.\n"
+            if people
+            else ""
+        ),
+    )
+    try:
+        if spec.id == "google":
+            reply = _google_text(spec.text_model, api_key.strip(), instruction)
+        else:
+            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+        lines = _extract_json_array(reply)
+    except Exception:
+        return None
+
+    found: dict[str, str] = {}
+    for line in lines:
+        word, _equals, phrase = line.partition("=")
+        # The picture prompt supplies its own "a single".
+        phrase = re.sub(r"^(a|an|the)\s+", "", " ".join(phrase.split()), flags=re.I)
+        if phrase and len(phrase) <= _LONGEST_MEANING:
+            found[word.strip().lower()] = phrase
+    meanings = {word: found.get(word.lower(), word) for word in words}
+    return meanings if any(word.lower() in found for word in words) else None
+
+
 TITLE_LIMIT = 28
 
 _TITLE_INSTRUCTION = (

@@ -75,7 +75,11 @@ from colouring_factory.wordsearch import (
 )
 from colouring_factory.wordsearch_clues import clue_pictures
 from colouring_factory.wordsearch_pdf import create_wordsearch_pdf, preview_png
-from colouring_factory.wordsearch_words import title_for_sheet, words_for_topic
+from colouring_factory.wordsearch_words import (
+    meanings_for_sheet,
+    title_for_sheet,
+    words_for_topic,
+)
 from colouring_factory.timings import (
     AXIS_SECONDS,
     bar_heights,
@@ -1308,6 +1312,23 @@ def _set_out_word_sheet(sheet: dict, orientation: str) -> None:
     )
 
 
+def _word_meanings(words: list[tuple[str, str]], topic: str) -> dict[str, str] | None:
+    """What each word means on this sheet, or None if that is not known."""
+
+    provider_id = _active_provider_id()
+    api_key, _source = _provider_key(provider_id)
+    return meanings_for_sheet(
+        [display for display, _letters in words],
+        topic=topic,
+        people=[
+            f"{c.name} ({', '.join(filter(None, (c.kind, c.age)))})"
+            for c in list_characters()
+        ],
+        provider_id=provider_id,
+        api_key=api_key,
+    )
+
+
 def _build_word_sheet(
     words: list[tuple[str, str]],
     settings_dict: dict,
@@ -1315,6 +1336,7 @@ def _build_word_sheet(
     title: str,
     pictures: bool,
     left_out: list[tuple[str, str]],
+    meanings: dict[str, str] | None,
 ) -> dict:
     """Everything the result screen shows, built from its ingredients.
 
@@ -1333,6 +1355,7 @@ def _build_word_sheet(
     if pictures and puzzle.placements:
         clues = clue_pictures(
             [p.word for p in puzzle.placements],
+            meanings=meanings,
             provider_id=provider_id,
             model=model,
             api_key=api_key,
@@ -1343,6 +1366,7 @@ def _build_word_sheet(
         "seed": seed,
         "title": title,
         "pictures": pictures,
+        "meanings": meanings,
         "model": model,
         "puzzle": puzzle,
         "clues": clues,
@@ -1356,7 +1380,7 @@ def _build_word_sheet(
 
 
 def _word_sheet_metadata(sheet: dict) -> dict:
-    return {
+    metadata = {
         "kind": "wordsearch",
         "source": "Word search",
         "model": sheet["model"] if sheet["pictures"] else "",
@@ -1366,6 +1390,10 @@ def _word_sheet_metadata(sheet: dict) -> dict:
         "seed": sheet["seed"],
         "pictures": sheet["pictures"],
     }
+    # Left out when unknown, so that opening the sheet later asks again.
+    if sheet["meanings"] is not None:
+        metadata["meanings"] = sheet["meanings"]
+    return metadata
 
 
 def _adopt_word_sheet(sheet: dict) -> None:
@@ -1387,17 +1415,33 @@ def _adopt_word_sheet(sheet: dict) -> None:
 
 def _open_word_search(item_id: str, loaded: dict) -> bool:
     metadata = loaded.get("metadata", {})
+    title = str(loaded.get("title", "Find these words"))
     try:
-        sheet = _build_word_sheet(
-            [tuple(w) for w in metadata["words"]],
-            metadata["settings"],
-            int(metadata["seed"]),
-            str(loaded.get("title", "Find these words")),
-            bool(metadata.get("pictures", True)),
-            [],
-        )
+        words = [tuple(w) for w in metadata["words"]]
+        pictures = bool(metadata.get("pictures", True))
+        meanings = metadata.get("meanings")
+        # Sheets made before 21 December 2026 have pictures drawn from the word
+        # alone, so they are put right, once, when they are next opened.
+        newly_known = False
+        if pictures and meanings is None:
+            with st.spinner("Checking what the words mean..."):
+                meanings = _word_meanings(words, title)
+            newly_known = meanings is not None
+        with st.spinner("Setting out the word search..."):
+            sheet = _build_word_sheet(
+                words,
+                metadata["settings"],
+                int(metadata["seed"]),
+                title,
+                pictures,
+                [],
+                meanings,
+            )
     except (KeyError, TypeError, ValueError, GeneratorError):
         return False
+    if newly_known:
+        metadata = {**metadata, "meanings": meanings}
+        update_doodle(item_id, processed_image=sheet["preview"], metadata=metadata)
     _clear_current_doodle()
     st.session_state.ws_sheet = sheet
     _set_current_artwork(
@@ -1495,13 +1539,21 @@ def _submit_word_search() -> None:
             # A topic's words are interchangeable, so a word that will not fit
             # is simply left out and named on the result.
             seed = random.SystemRandom().randrange(1, 2**31)
-        with st.spinner("Thinking of a title..."):
-            title = title_for_sheet(
-                topic=parsed.topic if parsed.kind == "topic" else "",
+        topic = parsed.topic if parsed.kind == "topic" else ""
+        # Two questions to the same model, neither needing the other's answer.
+        with (
+            st.spinner("Thinking about the words..."),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            naming = pool.submit(
+                title_for_sheet,
+                topic=topic,
                 words=[display for display, _letters in words],
                 provider_id=provider_id,
                 api_key=api_key,
             )
+            meanings = _word_meanings(words, topic) if pictures else None
+            title = naming.result()
         spinner_text = (
             f"Drawing picture clues with {model}..."
             if pictures
@@ -1515,6 +1567,7 @@ def _submit_word_search() -> None:
                 title,
                 pictures,
                 left_out,
+                meanings,
             )
     except GeneratorError as exc:
         st.session_state.home_error = str(exc)
@@ -1563,6 +1616,9 @@ def _make_another_word_search() -> None:
         seed = random.SystemRandom().randrange(1, 2**31)
     try:
         with st.spinner("Making another grid..."):
+            meanings = sheet["meanings"]
+            if sheet["pictures"] and meanings is None:
+                meanings = _word_meanings(sheet["words"], sheet["title"])
             fresh = _build_word_sheet(
                 sheet["words"],
                 sheet["settings"],
@@ -1570,6 +1626,7 @@ def _make_another_word_search() -> None:
                 sheet["title"],
                 sheet["pictures"],
                 sheet["left_out"],
+                meanings,
             )
     except (GeneratorError, ValueError) as exc:
         st.error(f"That word search could not be made: {exc}")
@@ -1636,6 +1693,12 @@ def _render_word_search_result() -> None:
     if sheet["pictures_failed"]:
         st.warning(
             "The pictures could not be drawn, so the sheet has the words only.",
+            icon=":material/info:",
+        )
+    elif sheet["pictures"] and sheet["meanings"] is None:
+        st.warning(
+            "Doodle could not check what the words mean together, so a word with "
+            "two meanings may have the wrong picture. Make another to try again.",
             icon=":material/info:",
         )
     orientation = _word_search_orientation(load_settings())

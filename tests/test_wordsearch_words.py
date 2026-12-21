@@ -71,3 +71,65 @@ def test_unknown_topic_without_text_model_raises() -> None:
     with pytest.raises(GeneratorError) as caught:
         ww.words_for_topic("quantum physics", provider_id="recraft", api_key="", **KW)
     assert caught.value.code == "unknown_topic"
+
+
+FAMILY = ["Rose", "teacher", "naomi", "mummy", "teddy bear"]
+
+
+def test_each_word_is_given_the_meaning_it_has_on_its_own_sheet(monkeypatch) -> None:
+    asked: list[str] = []
+
+    def answer(model, key, instruction):
+        asked.append(instruction)
+        return (
+            '["rose = girl with braided hair", "teacher = teacher", '
+            '"naomi = girl with round glasses", "mummy = smiling mother", '
+            '"teddy bear = teddy bear"]'
+        )
+
+    monkeypatch.setattr(ww, "_openai_text", answer)
+    meanings = ww.meanings_for_sheet(
+        FAMILY,
+        topic="our family",
+        people=["Aria (person)"],
+        provider_id="openai",
+        api_key="k",
+    )
+
+    assert meanings == {
+        "Rose": "girl with braided hair",
+        "teacher": "teacher",
+        "naomi": "girl with round glasses",
+        "mummy": "smiling mother",
+        "teddy bear": "teddy bear",
+    }
+    # The model can only judge a word by its company if it is shown it: the
+    # whole list, the topic, and who the family is, in one question.
+    (question,) = asked
+    assert all(word in question for word in FAMILY)
+    assert "our family" in question and "Aria (person)" in question
+
+
+def test_a_word_the_model_skips_or_garbles_is_drawn_as_itself(monkeypatch) -> None:
+    monkeypatch.setattr(
+        ww,
+        "_openai_text",
+        lambda *args: (
+            '["mummy = a mother", "teacher =", "hippo = hippo", "naomi", '
+            f'"Rose = {"very " * 60}long"]'
+        ),
+    )
+    meanings = ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k")
+    assert meanings == {**{w: w for w in FAMILY}, "mummy": "mother"}
+
+
+@pytest.mark.parametrize("reply", ["", "I cannot help", "[]"])
+def test_no_usable_answer_is_not_mistaken_for_plain_words(monkeypatch, reply) -> None:
+    # None means "nobody has worked this out yet", so a later open asks again;
+    # a dictionary would be saved with the sheet as the answer.
+    monkeypatch.setattr(ww, "_openai_text", lambda *args: reply)
+    assert ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k") is None
+
+
+def test_without_a_text_model_the_meanings_are_unknown() -> None:
+    assert ww.meanings_for_sheet(FAMILY, provider_id="recraft", api_key="k") is None
