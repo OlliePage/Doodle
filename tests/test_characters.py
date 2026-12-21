@@ -515,11 +515,11 @@ def test_a_character_saved_with_one_photo_reads_as_one_photo() -> None:
     assert load_character_photos(character_id) == (PHOTO,)
 
 
-def test_a_fourth_photo_is_refused() -> None:
+def test_a_seventh_photo_is_refused() -> None:
     with pytest.raises(ValueError):
         save_character(
             photo=PHOTO,
-            extra_photos=(SECOND, THIRD, THIRD),
+            extra_photos=(SECOND, THIRD) * 3,
             portrait=PORTRAIT,
             name="Naomi",
             kind="person",
@@ -556,7 +556,7 @@ def test_changing_to_no_photos_or_too_many_is_refused() -> None:
     with pytest.raises(ValueError):
         update_character_photos(character_id, ())
     with pytest.raises(ValueError):
-        update_character_photos(character_id, (PHOTO, SECOND, THIRD, THIRD))
+        update_character_photos(character_id, (PHOTO, SECOND, THIRD) * 2 + (THIRD,))
     assert load_character_photos(character_id) == (PHOTO,)
 
 

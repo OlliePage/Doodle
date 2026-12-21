@@ -3164,7 +3164,7 @@ def _prepared_photos(uploads) -> tuple[bytes, ...]:
 
     if len(uploads) > MAX_PHOTOS:
         raise ValueError(
-            f"Choose up to three photos of one person. You chose {len(uploads)}."
+            f"Choose up to six photos of one person. You chose {len(uploads)}."
         )
     return tuple(_prepared_photo(upload.getvalue()) for upload in uploads)
 

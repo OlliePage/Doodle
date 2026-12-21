@@ -6,7 +6,7 @@ from typing import Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from .generators import GOOGLE_ENDPOINT, GeneratorError
+from .generators import GOOGLE_ENDPOINT, GeneratorError, ask_text_model
 from .models import GeneratedArtwork
 from .providers import get_provider
 
@@ -76,7 +76,8 @@ _BRIEF_INSTRUCTION = (
     "different scenes that all show that idea. Each scene must differ from the others in the "
     "moment of the story it captures, the camera framing, the setting, and the mood. Never "
     "simply restate the idea. Keep each scene to one sentence a five-year-old could picture, "
-    "with no colour words and no text or lettering in the scene.\n\n"
+    "with no colour words and no text or lettering in the scene, and never put the same "
+    "character in one scene twice unless the idea asks for it.\n\n"
     "Picture idea: {concept}\n\n"
     'Reply with only a JSON array of exactly {count} strings, for example ["...", "..."].'
 )
@@ -162,9 +163,13 @@ def written_briefs(
     instruction = _BRIEF_INSTRUCTION.format(count=count, concept=concept)
     try:
         if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
+            reply = ask_text_model(
+                spec, lambda model: _google_text(model, api_key.strip(), instruction)
+            )
         else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+            reply = ask_text_model(
+                spec, lambda model: _openai_text(model, api_key.strip(), instruction)
+            )
     except GeneratorError:
         raise
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
@@ -245,6 +250,12 @@ _EXPRESSIONS_INSTRUCTION = (
     "different reactions where it suits the scene, and keep it to one short "
     "sentence per character. If the scene already says how someone looks or "
     "feels, keep to what it says.\n\n"
+    "Each character appears in a scene once. If the scene needs anybody who is "
+    "not on the list, such as friends or a crowd, add who they are: for each "
+    "one in the foreground a few words giving their age, hair colour, length "
+    "and texture, face shape and build, all clearly different from one another "
+    "and from how the characters look. Add nobody the scene does not call "
+    "for.\n\n"
     "Characters: {names}\n\n"
     "Scenes:\n{scenes}\n\n"
     "Reply with only a JSON array of exactly {count} strings, one per scene in "
@@ -258,8 +269,10 @@ def scene_expressions(
     *,
     provider_id: str,
     api_key: str,
+    looks: Sequence[str] = (),
 ) -> tuple[str, ...]:
-    """One line of facial direction per scene, or empty strings when the text
+    """One line of facial direction per scene, and who else is in it, or empty
+    strings when the text
     model cannot be reached or answers badly: a drawing without this
     direction is still a drawing, so it never stops one."""
 
@@ -268,7 +281,12 @@ def scene_expressions(
     if not scenes or not names or not spec.text_model or not api_key.strip():
         return nothing
     instruction = _EXPRESSIONS_INSTRUCTION.format(
-        names=", ".join(names),
+        names="; ".join(
+            f"{name} ({looks[index].strip()})"
+            if index < len(looks) and looks[index].strip()
+            else name
+            for index, name in enumerate(names)
+        ),
         scenes="\n".join(
             f"{index}. {scene.strip()}" for index, scene in enumerate(scenes, start=1)
         ),
@@ -276,9 +294,13 @@ def scene_expressions(
     )
     try:
         if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
+            reply = ask_text_model(
+                spec, lambda model: _google_text(model, api_key.strip(), instruction)
+            )
         else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+            reply = ask_text_model(
+                spec, lambda model: _openai_text(model, api_key.strip(), instruction)
+            )
         directions = _extract_json_array(reply)
     except Exception:
         return nothing

@@ -7,7 +7,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from .generators import GOOGLE_ENDPOINT, GeneratorError, mime_for
+from .generators import GOOGLE_ENDPOINT, GeneratorError, ask_text_model, mime_for
 from .providers import get_provider
 
 # What actually gets asked for, once, when a character is added: a plain,
@@ -151,11 +151,20 @@ def _ask_about_photos(
     spec, api_key: str, photos: Sequence[bytes], instruction: str, verb: str
 ) -> str:
     try:
+        # Named here, not held in a variable, so each is looked up when called.
         if spec.id == "google":
-            return _google_vision_text(
-                spec.text_model, api_key.strip(), photos, instruction
+            return ask_text_model(
+                spec,
+                lambda model: _google_vision_text(
+                    model, api_key.strip(), photos, instruction
+                ),
             )
-        return _openai_vision_text(spec.text_model, api_key.strip(), photos, instruction)
+        return ask_text_model(
+            spec,
+            lambda model: _openai_vision_text(
+                model, api_key.strip(), photos, instruction
+            ),
+        )
     except GeneratorError:
         raise
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:

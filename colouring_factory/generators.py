@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from io import BytesIO
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -197,6 +197,29 @@ def _normalise_error(
     )
 
 
+def _model_withdrawn(exc: Exception) -> bool:
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    words = str(exc).lower()
+    return status == 404 or "deprecated" in words or "model_not_found" in words
+
+
+def ask_text_model(spec: Any, ask: Callable[[str], str]) -> str:
+    """Put one question to a provider's text model, or to its first stand-in
+    still in service when that model has been withdrawn."""
+
+    for model in (spec.text_model, *spec.spare_text_models):
+        try:
+            return ask(model)
+        except Exception as exc:
+            if not _model_withdrawn(exc):
+                raise
+    raise GeneratorError(
+        f"{spec.label} has withdrawn every text model this version of Doodle knows.",
+        provider=spec.label,
+        code="no_text_model",
+    )
+
+
 def _check_prompts(prompts: Sequence[str]) -> None:
     if not 1 <= len(prompts) <= 4:
         raise GeneratorError("Between one and four pictures can be drawn at once.")
@@ -230,7 +253,7 @@ def generate_with_openai(
     *,
     api_key: str,
     prompts: Sequence[str],
-    model: str = "gpt-image-2",
+    model: str = "gpt-image-2.6-sunburst",
     size: str = "1024x1536",
     quality: str = "low",
 ) -> list[GeneratedArtwork]:
@@ -551,7 +574,7 @@ def refine_with_openai(
     image_bytes: bytes | None = None,
     reference_images: Sequence[bytes] = (),
     prompt: str,
-    model: str = "gpt-image-2",
+    model: str = "gpt-image-2.6-sunburst",
     size: str = "1024x1536",
     quality: str = "medium",
     closeness: float = 0.85,

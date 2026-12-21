@@ -292,9 +292,12 @@ def quick_drawing_options(settings: dict[str, Any] | None = None) -> dict[str, A
         style = QUICK_STYLE_CHOICES[0]
 
     # A grown-up drawing for themselves has nothing to pair with, so the answer
-    # is no whatever the settings file says.
-    pair_grown_up = bool(settings.get("quick_pair_grown_up", False)) and (
-        age_profile != GROWN_UP_LEVEL
+    # is no whatever the settings file says. Nor has a shaded drawing, which
+    # nobody is going to colour alongside anybody.
+    pair_grown_up = (
+        bool(settings.get("quick_pair_grown_up", False))
+        and age_profile != GROWN_UP_LEVEL
+        and not STYLE_PRESETS[style].shaded
     )
 
     return {

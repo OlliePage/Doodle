@@ -36,7 +36,7 @@ def test_one_direction_per_scene_naming_the_cast(monkeypatch) -> None:
         "Aria: laughing.  Naomi: rolling her eyes.",
         "Aria: asleep.  Naomi: yawning.",
     )
-    assert "Characters: Aria, Naomi" in asked[0]
+    assert "Characters: Aria; Naomi" in asked[0]
     assert "1. a pillow fight" in asked[0] and "2. bedtime story" in asked[0]
     assert "If the scene already says how someone looks" in asked[0]
 

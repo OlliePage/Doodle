@@ -1,0 +1,128 @@
+"""Ollie's standing rule and the lifelike pencil style, 21 December 2026."""
+
+from __future__ import annotations
+
+import pytest
+
+from colouring_factory import variations
+from colouring_factory.prompts import (
+    DEFAULT_STYLE,
+    EVERYONE_ELSE_RULE,
+    ONE_OF_EACH_RULE,
+    PENCIL_FINISH,
+    PENCIL_STYLE,
+    VISUAL_RULES,
+    build_angle_sheet_prompt,
+    build_character_scene_prompt,
+    build_colouring_prompt,
+    build_refinement_prompt,
+)
+from colouring_factory.storage import quick_drawing_options
+from colouring_factory.variations import scene_expressions  # the real one
+
+ARIA = ("Aria", "person", "Hair tied back.", "Big dark brown eyes.")
+TED = ("Ted", "toy", "One ear.", "Brown fur.")
+
+
+def _flat(prompt: str) -> str:
+    return " ".join(prompt.split())
+
+
+@pytest.mark.parametrize("style", [DEFAULT_STYLE, PENCIL_STYLE])
+def test_every_scene_is_told_to_draw_each_character_once(style) -> None:
+    for prompt in (
+        build_colouring_prompt("a dragon at school", style_name=style),
+        build_character_scene_prompt("at school", [ARIA], style_name=style),
+        build_refinement_prompt("add a hat", style_name=style),
+    ):
+        assert _flat(ONE_OF_EACH_RULE) in _flat(prompt)
+
+
+def test_the_planner_is_told_what_the_cast_look_like_so_friends_differ(
+    monkeypatch,
+) -> None:
+    """Two friends on Aria's dinosaur came back with Aria's face."""
+
+    asked: list[str] = []
+
+    def reply(model, api_key, instruction):
+        asked.append(instruction)
+        return '["Aria: laughing."]'
+
+    monkeypatch.setattr(variations, "_openai_text", reply)
+    scene_expressions(
+        ["riding a dinosaur with two friends"],
+        ["Aria", "Ted"],
+        looks=["Brown wavy hair.", ""],
+        provider_id="openai",
+        api_key="sk-test",
+    )
+
+    assert "Characters: Aria (Brown wavy hair.); Ted\n" in asked[0]
+    assert "Each character appears in a scene once" in asked[0]
+
+
+def test_a_pencil_scene_asks_for_shading_and_none_of_the_line_rules() -> None:
+    prompt = build_character_scene_prompt(
+        "at the beach", [ARIA, TED], style_name=PENCIL_STYLE, sheets=[2, 0]
+    )
+
+    assert PENCIL_FINISH in prompt
+    assert "not a photograph" in prompt
+    assert EVERYONE_ELSE_RULE in prompt
+    for line_rule in ("colouring-book", "Black line work only", "Reader profile"):
+        assert line_rule not in prompt
+    assert _flat(VISUAL_RULES) not in _flat(prompt)
+
+
+def test_an_outline_scene_never_asks_for_shading() -> None:
+    prompt = build_character_scene_prompt("at the beach", [ARIA], sheets=[2])
+
+    assert PENCIL_FINISH not in prompt
+    assert _flat(VISUAL_RULES) in _flat(prompt)
+
+
+def test_sheets_and_portraits_are_counted_in_the_order_they_are_attached() -> None:
+    prompt = _flat(
+        build_character_scene_prompt(
+            "at the beach", [ARIA, TED], sheets=[2, 0], close_ups=[3, 0]
+        )
+    )
+
+    assert "The first picture is Aria's character sheet" in prompt
+    assert "The second picture is Aria's expression sheet" in prompt
+    assert "The third picture is Doodle's drawing of Ted" in prompt
+    assert "the next 3 are Aria's" in prompt
+
+
+def test_somebody_with_a_sheet_is_drawn_from_it_and_not_from_the_words() -> None:
+    """"Big dark brown eyes" was written for colouring and asks for a cartoon."""
+
+    with_sheet = build_character_scene_prompt("at the beach", [ARIA], sheets=[1])
+    without = build_character_scene_prompt("at the beach", [ARIA])
+
+    assert "Big dark brown eyes" not in with_sheet
+    assert "Hair tied back." in with_sheet
+    assert "Big dark brown eyes" in without
+
+
+def test_a_change_names_whose_faces_the_other_pictures_are() -> None:
+    assert "what Aria and Rob really look like" in _flat(
+        build_refinement_prompt("add a hat", cast=["Aria", "Rob"])
+    )
+    assert "really look like" not in build_refinement_prompt("add a hat")
+
+
+def test_a_correction_is_about_the_previous_attempt() -> None:
+    assert "previous attempt" not in build_angle_sheet_prompt("Aria")
+    corrected = build_angle_sheet_prompt("Aria", correction="Her chin is smaller.")
+    assert "previous attempt" in corrected and "Her chin is smaller." in corrected
+
+
+def test_a_pencil_drawing_has_no_grown_up_sheet_to_pair_with() -> None:
+    options = quick_drawing_options(
+        {"quick_style": PENCIL_STYLE, "quick_pair_grown_up": True}
+    )
+
+    assert options["style"] == PENCIL_STYLE
+    assert options["pair_grown_up"] is False

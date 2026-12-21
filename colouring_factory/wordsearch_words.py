@@ -1,6 +1,6 @@
 import re
 
-from .generators import GeneratorError
+from .generators import GeneratorError, ask_text_model
 from .providers import get_provider
 from .variations import _extract_json_array, _google_text, _openai_text
 
@@ -380,9 +380,13 @@ def _ask_text_model(
         count=count, topic=topic, min_len=min_len, max_len=max_len
     )
     if spec.id == "google":
-        reply = _google_text(spec.text_model, api_key.strip(), instruction)
+        reply = ask_text_model(
+                spec, lambda model: _google_text(model, api_key.strip(), instruction)
+            )
     else:
-        reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+        reply = ask_text_model(
+                spec, lambda model: _openai_text(model, api_key.strip(), instruction)
+            )
     return _extract_json_array(reply)
 
 
@@ -470,9 +474,13 @@ def title_for_sheet(
     instruction = _TITLE_INSTRUCTION.format(about=about, limit=TITLE_LIMIT)
     try:
         if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
+            reply = ask_text_model(
+                spec, lambda model: _google_text(model, api_key.strip(), instruction)
+            )
         else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
+            reply = ask_text_model(
+                spec, lambda model: _openai_text(model, api_key.strip(), instruction)
+            )
     except Exception:
         return fallback
     title = _tidy_title(reply.splitlines()[0] if reply.strip() else "")

@@ -50,7 +50,7 @@ def _result_screen(metadata: dict) -> AppTest:
 
 def test_the_waiting_screen_names_the_model_doing_the_drawing(monkeypatch) -> None:
     settings = load_settings()
-    settings["openai_model"] = "gpt-image-1.5"
+    settings["openai_model"] = "gpt-image-2.6-flare"
     save_settings(settings)
 
     def never_returns(**kwargs):
@@ -62,7 +62,7 @@ def test_the_waiting_screen_names_the_model_doing_the_drawing(monkeypatch) -> No
     at.session_state["generation_idea"] = "a blue dinosaur"
     at.run()
 
-    assert "Drawing with OpenAI · gpt-image-1.5" in _captions(at)
+    assert "Drawing with OpenAI · gpt-image-2.6-flare" in _captions(at)
 
 
 def test_the_finished_picture_says_which_model_drew_it() -> None:
@@ -100,14 +100,14 @@ def test_drawing_again_with_another_model_uses_it_and_keeps_it(monkeypatch) -> N
     )
 
     at = _result_screen({"source": "OpenAI", "model": "gpt-image-2"})
-    at.selectbox(key="redraw_model").set_value("gpt-image-1-mini")
+    at.selectbox(key="redraw_model").set_value("gpt-image-2.5-sunburst")
     at = at.button(key="redraw_with_model").click().run()
 
     assert not at.exception
-    assert seen_models and set(seen_models) == {"gpt-image-1-mini"}
+    assert seen_models and set(seen_models) == {"gpt-image-2.5-sunburst"}
     assert at.session_state["screen"] == "result"
-    assert "Drawn with OpenAI · gpt-image-1-mini" in _captions(at)
-    assert load_settings()["openai_model"] == "gpt-image-1-mini"
+    assert "Drawn with OpenAI · gpt-image-2.5-sunburst" in _captions(at)
+    assert load_settings()["openai_model"] == "gpt-image-2.5-sunburst"
 
 
 def test_history_cards_name_the_model() -> None:
