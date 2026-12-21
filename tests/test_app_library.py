@@ -346,10 +346,9 @@ def test_deleting_the_doodle_on_screen_stays_deleted() -> None:
     assert at.session_state["screen"] == "history"
 
 
-def test_tapping_an_alternative_keeps_the_grown_up_sheet_with_it() -> None:
-    """The grown-up sheet stays on screen beside whichever alternative is
-    tapped, so that alternative's History entry has to keep it too; reopening
-    it used to bring back the children's sheet alone."""
+def test_tapping_an_alternative_keeps_its_own_grown_up_sheet_with_it() -> None:
+    """Each scene has a grown-up sheet of its own, so its History entry has to
+    keep that one; reopening it used to bring back the children's alone."""
 
     at = AppTest.from_file(APP, default_timeout=120)
     at.session_state["screen"] = "result"
@@ -363,12 +362,13 @@ def test_tapping_an_alternative_keeps_the_grown_up_sheet_with_it() -> None:
     at.session_state["quick_pdf"] = b"%PDF-1.4 fake"
     at.session_state["candidates"] = [
         GeneratedArtwork(image_bytes=ARTWORK, prompt="p", provider="OpenAI", model="m"),
-        GeneratedArtwork(image_bytes=OTHER, prompt="p", provider="OpenAI", model="m"),
+        GeneratedArtwork(
+            image_bytes=OTHER, prompt="p", provider="OpenAI", model="m", grown_up=PAIR
+        ),
     ]
-    at.session_state["pair_raw"] = PAIR
     at.run()
 
-    at = _button(at, "use this one").click().run()
+    at = at.button(key="quick_candidate_1").click().run()
     assert not at.exception
     loaded = load_doodle(at.session_state["current_doodle_id"])
     assert loaded["raw"] == OTHER

@@ -109,3 +109,5 @@ class GeneratedArtwork:
     provider: str
     model: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    # The same scene at grown-up detail, when one was drawn from this picture.
+    grown_up: bytes | None = None
