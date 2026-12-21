@@ -538,7 +538,7 @@ def test_an_older_sheet_put_right_leaves_no_old_page_behind(monkeypatch, drawn) 
     assert len(list_library_items()) == 1
 
 
-def test_an_older_sheet_is_left_alone_when_a_picture_cannot_be_drawn(
+def test_an_older_page_stands_until_every_new_picture_is_drawn(
     monkeypatch, drawn
 ) -> None:
     from colouring_factory.generators import GeneratorError
@@ -549,7 +549,8 @@ def test_an_older_sheet_is_left_alone_when_a_picture_cannot_be_drawn(
     before = load_doodle(item["id"])
     at.button(key="top_new_wordsearch").click().run()
 
-    _text_model(monkeypatch, MEANINGS)
+    asked = _text_model(monkeypatch, MEANINGS)
+    working = generators.generate_with_provider
 
     def out_of_credit(**kwargs):
         raise GeneratorError("no credit", code="billing")
@@ -559,8 +560,32 @@ def test_an_older_sheet_is_left_alone_when_a_picture_cannot_be_drawn(
     at.button(key=f"history_open_{item['id']}").click().run()
 
     assert not at.exception
-    # Nothing half-done is kept, so the next time it is opened it tries again.
-    assert load_doodle(item["id"]) == before
+    halfway = load_doodle(item["id"])
+    assert halfway["raw"] == before["raw"]
+    assert halfway["processed"] == before["processed"]
+    at.button(key="top_new_wordsearch").click().run()
+
+    monkeypatch.setattr(
+        generators,
+        "generate_with_provider",
+        lambda **kwargs: [
+            GeneratedArtwork(_other_picture(), art.prompt, art.provider, art.model)
+            for art in working(**kwargs)
+        ],
+    )
+    for _ in range(2):
+        at.button(key="home_history_link").click().run()
+        at.button(key=f"history_open_{item['id']}").click().run()
+        assert not at.exception
+        at.button(key="top_new_wordsearch").click().run()
+
+    after = load_doodle(item["id"])
+    assert after["raw"] == after["processed"] != before["raw"]
+    # The meanings were kept from the first attempt. Asked for again, they come
+    # back worded differently, and pictures already paid for no longer match.
+    assert len(asked) == 1
+    assert len(drawn) == 4
+    assert set(after["metadata"]) == {*before["metadata"], "meanings"}
 
 
 def _other_picture() -> bytes:
@@ -591,8 +616,10 @@ def test_a_saved_character_on_the_sheet_is_described_to_the_model(
             portrait=_other_picture(),
             name=name,
             kind="person",
-            marks="",
+            marks="a silver bracelet",
             appearance=looks,
+            usually="round glasses",
+            never="a hat",
         )
     asked = _text_model(
         monkeypatch, {"aria": "girl with a loose ponytail", "daddy": "daddy"}
@@ -601,7 +628,11 @@ def test_a_saved_character_on_the_sheet_is_described_to_the_model(
 
     assert not at.exception
     (question,) = asked
+    assert "- Aria (person). " in question
     assert "She has straight hair in a loose ponytail." in question
+    # What a parent typed counts for as much as what a model saw in a photo.
+    assert "silver bracelet" in question
+    assert "round glasses" in question and "a hat" in question
     # Nobody else's description is needed, so it is not sent.
     assert "Biscuit" not in question and "spaniel" not in question
 

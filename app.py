@@ -1325,16 +1325,7 @@ def _word_meanings(words: list[tuple[str, str]], topic: str) -> dict[str, str] |
         shown,
         topic=topic,
         people=[
-            " ".join(
-                filter(
-                    None,
-                    (
-                        f"{c.name} ({', '.join(filter(None, (c.kind, c.age)))}).",
-                        c.appearance,
-                        c.marks and f"Always has: {c.marks}.",
-                    ),
-                )
-            )
+            f"{c.name} ({c.kind}). {c.appearance} {character_brief(c)}".strip()
             for c in list_characters()
             if c.name.strip().lower() in on_the_sheet
         ],
@@ -1454,12 +1445,17 @@ def _open_word_search(item_id: str, loaded: dict) -> bool:
     except (KeyError, TypeError, ValueError, GeneratorError):
         return False
     page = loaded["raw"]
-    # Kept only once every picture is there. Otherwise the old page stands, and
-    # opening it again has another go.
-    if newly_known and all(sheet["clues"].values()):
+    if newly_known:
+        metadata = {**metadata, "meanings": meanings, "old_page": True}
+    # The old page stands until every picture is there, and opening it again has
+    # another go. The meanings are kept meanwhile: asked for again they come back
+    # worded differently, and pictures already paid for would not match.
+    if metadata.get("old_page") and all(sheet["clues"].values()):
         page = sheet["preview"]
-        metadata = {**metadata, "meanings": meanings}
+        metadata = {k: v for k, v in metadata.items() if k != "old_page"}
         update_doodle(item_id, raw_image=page, processed_image=page, metadata=metadata)
+    elif newly_known:
+        update_doodle(item_id, metadata=metadata)
     _clear_current_doodle()
     st.session_state.ws_sheet = sheet
     _set_current_artwork(
