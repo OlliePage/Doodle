@@ -472,24 +472,26 @@ def meanings_for_sheet(
             else ""
         ),
     )
-    try:
-        if spec.id == "google":
-            reply = _google_text(spec.text_model, api_key.strip(), instruction)
-        else:
-            reply = _openai_text(spec.text_model, api_key.strip(), instruction)
-        lines = _extract_json_array(reply)
-    except Exception:
-        return None
-
+    ask = _google_text if spec.id == "google" else _openai_text
     found: dict[str, str] = {}
-    for line in lines:
-        word, _equals, phrase = line.partition("=")
-        # The picture prompt supplies its own "a single".
-        phrase = re.sub(r"^(a|an|the)\s+", "", " ".join(phrase.split()), flags=re.I)
-        if phrase and len(phrase) <= _LONGEST_MEANING:
-            found[word.strip().lower()] = phrase
-    meanings = {word: found.get(word.lower(), word) for word in words}
-    return meanings if any(word.lower() in found for word in words) else None
+    # Asked again if a word was missed. Half an answer is no answer: saved with
+    # the sheet, it would leave the missed word wrong for good.
+    for _attempt in range(2):
+        try:
+            lines = _extract_json_array(
+                ask(spec.text_model, api_key.strip(), instruction)
+            )
+        except Exception:
+            return None
+        for line in lines:
+            word, _equals, phrase = line.partition("=")
+            # The picture prompt supplies its own "a single".
+            phrase = re.sub(r"^(a|an|the)\s+", "", " ".join(phrase.split()), flags=re.I)
+            if phrase and len(phrase) <= _LONGEST_MEANING:
+                found.setdefault(word.strip().lower(), phrase)
+        if all(word.lower() in found for word in words):
+            return {word: found[word.lower()] for word in words}
+    return None
 
 
 TITLE_LIMIT = 28

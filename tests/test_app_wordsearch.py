@@ -119,6 +119,8 @@ def test_a_topic_is_turned_into_words_by_the_text_model(monkeypatch, drawn) -> N
         asked.append(instruction)
         if "title" in instruction:
             return '"Down on the Farm!"'
+        if "what to draw" in instruction:
+            return '["cat = cat", "dog = dog", "hen = hen", "cow = cow", "pig = pig"]'
         return '["cat", "dog", "hen", "cow", "pig", "fox"]'
 
     monkeypatch.setattr(wordsearch_words, "_openai_text", fake_text)
@@ -507,6 +509,70 @@ def test_an_older_sheet_is_put_right_when_it_is_opened(monkeypatch, drawn) -> No
     assert len(drawn) == 4 and "smiling mother" in drawn[-1]
     (item,) = list_library_items()
     assert item["metadata"]["meanings"] == MEANINGS
+
+
+def test_an_older_sheet_put_right_leaves_no_old_page_behind(monkeypatch, drawn) -> None:
+    from colouring_factory.storage import load_doodle
+
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+    (item,) = list_library_items()
+    old_page = load_doodle(item["id"])["raw"]
+    at.button(key="top_new_wordsearch").click().run()
+
+    _text_model(monkeypatch, MEANINGS)
+    monkeypatch.setattr(
+        generators,
+        "generate_with_provider",
+        lambda **kwargs: [
+            GeneratedArtwork(_other_picture(), kwargs["prompts"][0], "openai", "m")
+        ],
+    )
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+
+    new_page = at.session_state["ws_sheet"]["preview"]
+    assert new_page != old_page
+    saved = load_doodle(item["id"])
+    assert saved["raw"] == saved["processed"] == new_page
+    assert at.session_state["current_raw"] == new_page
+    assert len(list_library_items()) == 1
+
+
+def test_an_older_sheet_is_left_alone_when_a_picture_cannot_be_drawn(
+    monkeypatch, drawn
+) -> None:
+    from colouring_factory.generators import GeneratorError
+    from colouring_factory.storage import load_doodle
+
+    at = _make(_word_search_home(), "mummy, daddy, baby")
+    (item,) = list_library_items()
+    before = load_doodle(item["id"])
+    at.button(key="top_new_wordsearch").click().run()
+
+    _text_model(monkeypatch, MEANINGS)
+
+    def out_of_credit(**kwargs):
+        raise GeneratorError("no credit", code="billing")
+
+    monkeypatch.setattr(generators, "generate_with_provider", out_of_credit)
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+
+    assert not at.exception
+    # Nothing half-done is kept, so the next time it is opened it tries again.
+    assert load_doodle(item["id"]) == before
+
+
+def _other_picture() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (300, 300), "white")
+    ImageDraw.Draw(image).ellipse((40, 40, 260, 260), outline="black", width=12)
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
 
 
 def test_a_sheet_without_pictures_does_not_ask_what_words_mean(

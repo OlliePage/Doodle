@@ -1439,13 +1439,17 @@ def _open_word_search(item_id: str, loaded: dict) -> bool:
             )
     except (KeyError, TypeError, ValueError, GeneratorError):
         return False
-    if newly_known:
+    page = loaded["raw"]
+    # Kept only once every picture is there. Otherwise the old page stands, and
+    # opening it again has another go.
+    if newly_known and all(sheet["clues"].values()):
+        page = sheet["preview"]
         metadata = {**metadata, "meanings": meanings}
-        update_doodle(item_id, processed_image=sheet["preview"], metadata=metadata)
+        update_doodle(item_id, raw_image=page, processed_image=page, metadata=metadata)
     _clear_current_doodle()
     st.session_state.ws_sheet = sheet
     _set_current_artwork(
-        loaded["raw"],
+        page,
         title=str(loaded.get("title", "")),
         metadata=metadata,
         doodle_id=item_id,

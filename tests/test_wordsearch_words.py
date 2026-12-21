@@ -110,17 +110,33 @@ def test_each_word_is_given_the_meaning_it_has_on_its_own_sheet(monkeypatch) -> 
     assert "our family" in question and "Aria (person)" in question
 
 
-def test_a_word_the_model_skips_or_garbles_is_drawn_as_itself(monkeypatch) -> None:
-    monkeypatch.setattr(
-        ww,
-        "_openai_text",
-        lambda *args: (
-            '["mummy = a mother", "teacher =", "hippo = hippo", "naomi", '
-            f'"Rose = {"very " * 60}long"]'
-        ),
-    )
+def test_a_word_the_model_skips_or_garbles_is_asked_about_again(monkeypatch) -> None:
+    replies = [
+        '["mummy = a mother", "teacher =", "hippo = hippo", "naomi", '
+        f'"Rose = {"very " * 60}long"]',
+        '["mummy = mum", "teacher = teacher", "naomi = girl with glasses", '
+        '"rose = the girl with plaits", "teddy bear = teddy bear"]',
+    ]
+    monkeypatch.setattr(ww, "_openai_text", lambda *args: replies.pop(0))
     meanings = ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k")
-    assert meanings == {**{w: w for w in FAMILY}, "mummy": "mother"}
+    assert replies == []
+    assert meanings == {
+        "Rose": "girl with plaits",
+        "teacher": "teacher",
+        "naomi": "girl with glasses",
+        "mummy": "mother",
+        "teddy bear": "teddy bear",
+    }
+
+
+def test_a_list_only_half_understood_is_not_called_understood(monkeypatch) -> None:
+    # Saved as an answer, it would leave MUMMY an Egyptian for good.
+    everything_but_mummy = (
+        '["rose = girl", "teacher = teacher", "naomi = girl with glasses", '
+        '"teddy bear = teddy bear"]'
+    )
+    monkeypatch.setattr(ww, "_openai_text", lambda *args: everything_but_mummy)
+    assert ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k") is None
 
 
 @pytest.mark.parametrize("reply", ["", "I cannot help", "[]"])
