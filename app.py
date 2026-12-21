@@ -94,7 +94,6 @@ from colouring_factory.photo_check import (
     USABLE,
     PhotoCheck,
     best_first,
-    check_photo,
     check_set,
     read_photo,
 )

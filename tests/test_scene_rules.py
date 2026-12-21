@@ -6,6 +6,7 @@ import pytest
 
 from colouring_factory import variations
 from colouring_factory.prompts import (
+    build_character_portrait_prompt,
     DEFAULT_STYLE,
     EVERYONE_ELSE_RULE,
     ONE_OF_EACH_RULE,
@@ -126,3 +127,18 @@ def test_a_pencil_drawing_has_no_grown_up_sheet_to_pair_with() -> None:
 
     assert options["style"] == PENCIL_STYLE
     assert options["pair_grown_up"] is False
+
+
+def test_a_portrait_from_a_sheet_does_not_get_the_cartoon_rule() -> None:
+    """Found drawing a man with cropped hair on 21 December 2026: his sheet was
+    right and his portraits had curls, because they still carried the rule
+    written for drawing straight from photographs."""
+
+    prompt = " ".join(
+        build_character_portrait_prompt(
+            "Rob", "person", "", close_ups=2, from_sheet=True
+        ).split()
+    )
+
+    assert "friendly cartoon" not in prompt
+    assert "never as curls, waves or locks it does not have" in prompt

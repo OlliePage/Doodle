@@ -352,11 +352,16 @@ DROPPED_PICTURE_RULE = (
 
 # Hair wording shared with CHARACTER_LIKENESS_RULE. A scene drawn from the
 # pencil sheet on 21 December 2026 copied its strokes and gave Aria a head of
-# solid black strands, so the sheet's own rule repeats it.
+# solid black strands, so the sheet's own rule repeats it. Cropped hair has its
+# own words because "wave and lock shapes" alone gave a man with a short back
+# and sides a head of curls.
 _COLOURABLE_HAIR = (
-    "Draw the hair as its outline plus closed wave and lock shapes inside it, "
-    "left white to be coloured, never as separate fine strands, pencil strokes "
-    "or dark tone"
+    "Keep the hair exactly as long, as thick and as straight or curly as the "
+    "sheet shows it. Draw long or wavy hair as its outline plus closed lock "
+    "shapes inside it. Draw cropped, thin or receding hair as its close outline "
+    "with a few short marks along the way it grows, never as curls, waves or "
+    "locks it does not have. Leave it white to be coloured, never filled with "
+    "fine strands, pencil strokes or dark tone"
 )
 
 # One rule for a person who has character sheets, in place of the five a
@@ -1366,7 +1371,9 @@ def build_character_portrait_prompt(
     marks_line = f" {marks.strip()}" if marks.strip() else ""
     appearance_line = f" {appearance.strip()}" if appearance.strip() else ""
 
-    likeness_block = _spliced(CHARACTER_LIKENESS_RULE)
+    likeness_block = _spliced(
+        SHEET_LIKENESS_RULE if from_sheet else CHARACTER_LIKENESS_RULE
+    )
     if kind == "toy":
         likeness_block += "\n\n" + _spliced(TOY_LIKENESS_RULE)
     elif kind == "character":
