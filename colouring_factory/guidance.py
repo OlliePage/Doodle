@@ -96,6 +96,12 @@ _ENTRIES: dict[str, Guidance] = {
         control=_SETTINGS,
         action_label="Choose a provider",
     ),
+    "model_gone": Guidance(
+        title="That drawing model has been withdrawn",
+        cause="The provider no longer offers the model Doodle draws with.",
+        fix="Choose another image model, then draw again.",
+        control="the image model, on the homepage's line of settings",
+    ),
     "no_model_list": Guidance(
         title="This provider cannot list its models",
         cause="Recraft publishes no list of its models for Doodle to ask.",

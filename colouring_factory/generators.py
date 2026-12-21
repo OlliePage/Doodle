@@ -93,6 +93,17 @@ def _normalise_error(
     )
     raw = " ".join(part for part in (details, str(exc)) if part).lower()
 
+    # OpenAI answers a withdrawn model with 404 and "model_not_found". The same
+    # words on a 403 mean this key may not use it, which is a different fix.
+    if (status == 404 and "model" in raw) or (
+        "model_not_found" in raw and status != 403
+    ):
+        return GeneratorError(
+            f"{provider} no longer offers the model Doodle asked for.",
+            provider=provider,
+            code="model_gone",
+            status_code=status,
+        )
     # Google documents 401 for a rejected key but returns 400 with "API key not
     # valid" for a malformed one, so the wording is matched as well as the code.
     if status == 401 or any(
@@ -945,6 +956,32 @@ def refine_with_provider(
                 status_code=error.status_code,
             ) from error
         raise
+
+
+def model_end_dates(api_key: str, *, timeout: float) -> dict[str, dict[str, Any]]:
+    """When OpenAI will shut down each model this key can use, if it has said.
+
+    The list costs nothing to read. `shutdown_date` is null until an end is
+    announced, at least three months ahead for drawing models.
+    """
+
+    request = Request(
+        "https://api.openai.com/v1/models",
+        headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            listed = json.loads(response.read().decode("utf-8"))["data"]
+        return {
+            str(item["id"]): {
+                "ends": item.get("shutdown_date"),
+                "created": int(item.get("created") or 0),
+            }
+            for item in listed
+        }
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise _normalise_error("OpenAI", exc) from exc
 
 
 def list_image_models(provider_id: str, api_key: str) -> list[str]:

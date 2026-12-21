@@ -7,6 +7,7 @@ from pathlib import Path
 from colouring_factory import generators
 from colouring_factory.generators import GeneratorError
 from colouring_factory.image_processing import normalise_line_art
+from colouring_factory.model_watch import record_problem
 from colouring_factory.models import ProcessingOptions
 from colouring_factory.providers import get_provider
 from colouring_factory.storage import data_root
@@ -80,13 +81,16 @@ def clue_pictures(
     later one, whichever kind the sheet was about.
     """
 
+    faults: dict[str, Exception] = {}
+
     def draw(subject: str) -> bytes | None:
         try:
             return clue_picture(
                 subject, provider_id=provider_id, model=model, api_key=api_key
             )
-        except (GeneratorError, ValueError):
+        except (GeneratorError, ValueError) as exc:
             # One missing picture must not stop the sheet being made.
+            faults[subject] = exc
             return None
 
     subject_of = {word: (meanings or {}).get(word, word) for word in words}
@@ -94,4 +98,12 @@ def clue_pictures(
     subjects = list(dict.fromkeys(subject_of.values()))
     with ThreadPoolExecutor(max_workers=_MAX_AT_ONCE) as pool:
         pictures = dict(zip(subjects, pool.map(draw, subjects)))
+    if faults:
+        missing = [word for word, subject in subject_of.items() if subject in faults]
+        record_problem(
+            "pictures",
+            f"There is no picture for {', '.join(missing)}.",
+            next(iter(faults.values())),
+            provider_id,
+        )
     return {word: pictures[subject] for word, subject in subject_of.items()}

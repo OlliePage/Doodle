@@ -41,11 +41,11 @@ def test_the_homepage_names_the_model_in_use() -> None:
 
 def test_choosing_a_model_on_the_homepage_is_what_the_next_drawing_uses() -> None:
     at = _home()
-    at = at.selectbox(key="home_model_openai").set_value("gpt-image-1.5").run()
+    at = at.selectbox(key="home_model_openai").set_value("gpt-image-2.6-flare").run()
 
     assert not at.exception
-    assert load_settings()["openai_model"] == "gpt-image-1.5"
-    assert "gpt-image-1.5" in [
+    assert load_settings()["openai_model"] == "gpt-image-2.6-flare"
+    assert "gpt-image-2.6-flare" in [
         popover.proto.popover.label for popover in at.get("popover")
     ]
 

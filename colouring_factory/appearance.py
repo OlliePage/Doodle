@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .generators import GOOGLE_ENDPOINT, GeneratorError, mime_for
+from .model_watch import ask_text
 from .providers import get_provider
 
 # What actually gets asked for, once, when a character is added: a plain,
@@ -50,9 +51,7 @@ def _openai_vision_text(
     from openai import OpenAI
 
     client = OpenAI(api_key=api_key, timeout=60.0, max_retries=1)
-    content: list[dict[str, Any]] = [
-        {"type": "text", "text": instruction}
-    ]
+    content: list[dict[str, Any]] = [{"type": "text", "text": instruction}]
     for photo in photos:
         encoded = base64.b64encode(photo).decode("ascii")
         content.append(
@@ -150,12 +149,11 @@ def _vision_provider(provider_id: str, api_key: str):
 def _ask_about_photos(
     spec, api_key: str, photos: Sequence[bytes], instruction: str, verb: str
 ) -> str:
+    look = _google_vision_text if spec.id == "google" else _openai_vision_text
     try:
-        if spec.id == "google":
-            return _google_vision_text(
-                spec.text_model, api_key.strip(), photos, instruction
-            )
-        return _openai_vision_text(spec.text_model, api_key.strip(), photos, instruction)
+        return ask_text(
+            spec, lambda model: look(model, api_key.strip(), photos, instruction)
+        )
     except GeneratorError:
         raise
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
