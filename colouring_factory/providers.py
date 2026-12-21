@@ -55,7 +55,8 @@ PROVIDERS: dict[str, ProviderSpec] = {
         description="Best prompt-following and the simplest starting point.",
         billing_note="ChatGPT and the API are billed separately. API billing must be enabled.",
         # OpenAI shut gpt-5-mini down on 11 December 2026 and named this as its
-        # replacement. Every use of it falls back quietly, so nothing said so.
+        # replacement. Nearly every use of it falls back quietly, so word lists,
+        # titles, scene ideas and photo descriptions all got worse unannounced.
         text_model="gpt-6.1-terra",
         supports_seed=False,
         setup_hint=(
