@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from colouring_factory import generators, model_watch, variations, wordsearch_words
+from colouring_factory import (
+    appearance,
+    generators,
+    model_watch,
+    variations,
+    wordsearch_words,
+)
 from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.providers import PROVIDERS
@@ -160,3 +166,37 @@ def test_drawings_planned_without_the_text_model_say_so(monkeypatch) -> None:
             break
     assert at.session_state["screen"] == "result"
     assert "more alike" in _said(at)
+
+
+def test_studio_says_so_as_soon_as_the_drawings_arrive(monkeypatch) -> None:
+    def broken(model, key, instruction):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(variations, "_openai_text", broken)
+    monkeypatch.setattr(
+        generators,
+        "generate_with_provider",
+        lambda **kw: [GeneratedArtwork(PICTURE, "p", "OpenAI", "m")],
+    )
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.session_state["screen"] = "studio"
+    at.run()
+    at.text_area(key="generation_idea").set_value("A bear flying a kite")
+    next(b for b in at.button if b.label == "Draw it").click().run()
+    assert not at.exception
+    assert "more alike" in _said(at)
+
+
+def test_a_photo_that_cannot_be_read_says_so_straight_away(monkeypatch) -> None:
+    def broken(model, key, photos, instruction):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(appearance, "_openai_vision_text", broken)
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.session_state["screen"] = "characters"
+    at.run()
+    at.get("file_uploader")[0].set_value(("ida.png", PICTURE, "image/png")).run()
+    assert not at.exception
+    said = _said(at)
+    assert said.count("description is blank") == 1
+    assert said.count("No close-up") == 1

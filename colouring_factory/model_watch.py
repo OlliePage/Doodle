@@ -152,13 +152,25 @@ def text_model_in_use(spec: ProviderSpec) -> str:
     return next(iter(_text_models(spec)), "")
 
 
+def _status(exc: Exception) -> int | None:
+    # Google's refusals are urllib errors, which keep the number elsewhere.
+    return exc.code if isinstance(exc, HTTPError) else getattr(exc, "status_code", None)
+
+
 def _has_gone(exc: Exception) -> bool:
     if isinstance(exc, GeneratorError):
         return exc.code == "model_gone"
-    status = (
-        exc.code if isinstance(exc, HTTPError) else getattr(exc, "status_code", None)
-    )
+    status = _status(exc)
     return status == 404 or ("model_not_found" in str(exc) and status != 403)
+
+
+def _mark_gone(provider_id: str, model: str, gone: bool) -> None:
+    with _LOCK:
+        saved = _saved(provider_id)
+        before = set(saved.get("found_gone", []))
+        after = before | {model} if gone else before - {model}
+        if after != before:
+            _save(provider_id, {**saved, "found_gone": sorted(after)})
 
 
 def ask_text(spec: ProviderSpec, call: Callable[[str], str]) -> str:
@@ -167,15 +179,15 @@ def ask_text(spec: ProviderSpec, call: Callable[[str], str]) -> str:
     gone: Exception | None = None
     for model in _text_models(spec):
         try:
-            return call(model)
+            answer = call(model)
         except Exception as exc:
             if not _has_gone(exc):
                 raise
             gone = exc
-            with _LOCK:
-                saved = _saved(spec.id)
-                found = {*saved.get("found_gone", []), model}
-                _save(spec.id, {**saved, "found_gone": sorted(found)})
+            _mark_gone(spec.id, model, True)
+        else:
+            _mark_gone(spec.id, model, False)
+            return answer
     raise GeneratorError(
         f"{spec.label} has withdrawn the models Doodle writes with.",
         provider=spec.label,
@@ -201,18 +213,40 @@ _UNUSABLE = "{label} sent an answer Doodle could not use."
 _EXPECTED = {"missing_key", "no_text_model"}
 
 
-def _reason_code(exc: Exception | None, label: str) -> str:
+def _own_words(exc: Exception) -> str:
+    """What the provider said. A Google refusal keeps its reason in the body."""
+
+    body = ""
+    if isinstance(exc, HTTPError):
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+    return f"{exc} {body}".strip()
+
+
+def _explain(exc: Exception | None, label: str) -> tuple[str, str]:
+    """The kind of fault, and the provider's own words for it."""
+
     if exc is None:
-        return ""
+        return "", ""
     if isinstance(exc, GeneratorError):
-        if exc.code in _REASONS or exc.code in _EXPECTED:
-            return exc.code
-        # Wrapped by the feature that asked; the cause is one layer down.
-        cause = exc.__cause__
-        return _reason_code(cause, label) if isinstance(cause, Exception) else ""
+        cause = exc.__cause__ if isinstance(exc.__cause__, Exception) else None
+        # The features that ask wrap whatever went wrong, and call any web
+        # error "network", even one where the provider answered and refused.
+        vague = exc.code not in _REASONS.keys() | _EXPECTED or (
+            exc.code == "network" and isinstance(cause, HTTPError)
+        )
+        if vague and cause:
+            return _explain(cause, label)
+        return exc.code, _own_words(cause or exc)
+    words = _own_words(exc)
     if _has_gone(exc):
-        return "model_gone"
-    return _normalise_error(label, exc).code
+        return "model_gone", words
+    code = _normalise_error(label, exc, status_code=_status(exc), details=words).code
+    if code == "network" and isinstance(exc, HTTPError):
+        code = ""
+    return code, words
 
 
 def now() -> str:
@@ -225,7 +259,7 @@ def record_problem(
     """Keep what Doodle did instead, and why, for the screen and the record."""
 
     label = get_provider(provider_id).label
-    code = _reason_code(exc, label)
+    code, words = _explain(exc, label)
     if code in _EXPECTED:
         return
     problem = {
@@ -233,10 +267,7 @@ def record_problem(
         "feature": feature,
         "what": what,
         "why": _REASONS.get(code, _UNUSABLE).format(label=label),
-        # The provider's own words, which are one layer down when wrapped.
-        "detail": re.sub(
-            r"\b(sk-|AIza)[\w*-]+", "[key]", str((exc and exc.__cause__) or exc or "")
-        )[:300],
+        "detail": re.sub(r"\b(sk-|AIza)[\w*-]+", "[key]", words)[:300],
     }
     with _LOCK:
         _write(problems_path(), [*problems(), problem][-MAX_PROBLEMS:])

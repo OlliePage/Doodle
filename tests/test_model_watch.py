@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from io import BytesIO
+from urllib.error import HTTPError
 
 import pytest
 
@@ -170,6 +172,55 @@ def test_a_problem_is_kept_with_a_reason_a_parent_can_read(error, words) -> None
     (problem,) = model_watch.problems()
     assert problem["what"] == "The title is a plain one."
     assert words in problem["why"]
+
+
+def _refused(status: int, body: str) -> HTTPError:
+    # How Google's refusals arrive: the words are in the body, not the error.
+    return HTTPError("https://x", status, "Refused", {}, BytesIO(body.encode()))
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "words"),
+    [
+        (400, "API key not valid. Please pass a valid key.", "did not accept the key"),
+        (401, "", "did not accept the key"),
+        (403, "", "not allowed"),
+        (429, "", "too busy"),
+        # An answer of any kind means the internet connection is working.
+        (500, "Internal error", "could not use"),
+    ],
+)
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_refusal_from_google_is_not_called_a_lost_connection(
+    status, body, words, wrapped
+) -> None:
+    error: Exception = _refused(status, body)
+    if wrapped:
+        outer = GeneratorError("Could not reach Google Gemini", code="network")
+        outer.__cause__ = error
+        error = outer
+    model_watch.record_problem("title", "w", error, "google")
+    (problem,) = model_watch.problems()
+    assert words in problem["why"]
+    assert body in problem["detail"]
+
+
+def test_a_stray_not_found_is_forgotten_once_the_model_answers() -> None:
+    google = PROVIDERS["google"]
+    replies: list = [_refused(404, "not found"), "answer"]
+
+    def call(model: str) -> str:
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    with pytest.raises(GeneratorError):
+        model_watch.ask_text(google, call)
+    assert model_watch.standing("google", google.text_model).gone
+    # Google publishes no list to put it right, so its own answer has to.
+    assert model_watch.ask_text(google, call) == "answer"
+    assert not model_watch.standing("google", google.text_model).gone
 
 
 def test_the_reason_is_found_beneath_a_wrapped_error() -> None:

@@ -3384,6 +3384,7 @@ def _face_close_ups_picker(uploads, *, key: str) -> tuple[bytes, ...]:
     ).hexdigest()
     found = st.session_state.get(f"{key}_found")
     if not found or found[0] != digest:
+        _forget_shown_problems()
         try:
             # The shrunk copies: a box is in fractions of its picture, so it
             # fits the full-size original just as well, and a 34 MB phone PNG
@@ -3789,6 +3790,7 @@ def _open_character_portrait_as_doodle(character) -> None:
     added just now or weeks ago alike.
     """
 
+    _forget_shown_problems()
     portrait_bytes = load_character_image(character.id, portrait=True)
     concept = f"{character.name}, drawn by Doodle"
     # A portrait has no scene idea behind it, but "Draw this idea again" on
@@ -3820,7 +3822,6 @@ def _render_characters_screen() -> None:
     _render_top_bar(where="characters")
 
     st.header("Your characters")
-    _render_new_problems()
 
     if st.session_state.get("character_notice"):
         st.success(st.session_state.character_notice, icon=":material/check:")
@@ -4238,6 +4239,7 @@ def _render_characters_screen() -> None:
                 draft = ""
             st.session_state.character_appearance = draft
             st.session_state.character_appearance_draft_hash = photo_hash
+    _render_new_problems()
 
     name = st.text_input("Name", key="character_name")
     kind_label = st.segmented_control(
@@ -6600,7 +6602,6 @@ create_tab, favourites_tab, calibration_tab, guide_tab = st.tabs(
 )
 
 with create_tab:
-    _render_new_problems()
     st.markdown(
         '<div class="step-label">Step 1 · Choose the artwork source</div>',
         unsafe_allow_html=True,
@@ -6665,6 +6666,7 @@ with create_tab:
             else:
                 try:
                     with _mark_in_flight("busy_studio_generate"):
+                        _forget_shown_problems()
                         with st.spinner("Planning the alternatives…"):
                             briefs = build_variation_briefs(
                                 idea,
@@ -6693,7 +6695,6 @@ with create_tab:
                         # returned the identical set of pictures every time
                         # the same idea was submitted twice, with no control
                         # to break the tie.
-                        _forget_shown_problems()
                         st.session_state.generation_nonce = (
                             int(st.session_state.get("generation_nonce", 0)) + 1
                         )
@@ -6755,6 +6756,8 @@ with create_tab:
                 except ValueError as exc:
                     _show_guidance("missing_prompt", detail=str(exc))
 
+        # Below the drawing code, so a fault shows on the run that caused it.
+        _render_new_problems()
         if st.session_state.candidates:
             st.subheader("Choose a doodle")
             gallery = st.columns(2)
