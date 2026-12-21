@@ -332,8 +332,8 @@ def test_a_model_title_that_is_too_long_is_not_used(monkeypatch, drawn) -> None:
     assert at.session_state["ws_sheet"]["title"] == "Find these words"
 
 
-def _pages_sent_to_printer(at: AppTest) -> int:
-    """Press Print, and count the pages of the PDF handed to the browser."""
+def _sheet_sent_to_printer(at: AppTest) -> list:
+    """Press Print, and return the pages of the PDF handed to the browser."""
 
     import base64
     import re
@@ -346,7 +346,7 @@ def _pages_sent_to_printer(at: AppTest) -> int:
     emitted = " ".join(str(element.proto.body) for element in at.get("html"))
     payloads = re.findall(r'atob\("([A-Za-z0-9+/=]+)"\)', emitted)
     assert payloads, "nothing was sent to the printer"
-    return len(PdfReader(BytesIO(base64.b64decode(payloads[-1]))).pages)
+    return list(PdfReader(BytesIO(base64.b64decode(payloads[-1]))).pages)
 
 
 def test_the_answer_page_is_left_off_the_print_unless_switched_on(drawn) -> None:
@@ -354,12 +354,85 @@ def test_the_answer_page_is_left_off_the_print_unless_switched_on(drawn) -> None
 
     # Off by default: the children turn the page over to find the answers.
     assert at.toggle(key="ws_print_answers").value is False
-    assert _pages_sent_to_printer(at) == 1
+    assert len(_sheet_sent_to_printer(at)) == 1
 
     at.toggle(key="ws_print_answers").set_value(True).run()
     assert not at.exception
     assert load_settings()["wordsearch_print_answers"] is True
-    assert _pages_sent_to_printer(at) == 2
+    assert len(_sheet_sent_to_printer(at)) == 2
 
     # The answers stay on screen for the grown-up either way.
     assert any(e.label == "Answers" for e in at.expander)
+
+
+def _is_landscape(page) -> bool:
+    return page.mediabox.width > page.mediabox.height
+
+
+def _preview_is_landscape(at: AppTest) -> bool:
+    from io import BytesIO
+
+    from PIL import Image
+
+    width, height = Image.open(BytesIO(at.session_state["ws_sheet"]["preview"])).size
+    return width > height
+
+
+def test_a_word_search_prints_landscape_for_the_car_tray(drawn) -> None:
+    at = _make(_word_search_home(), "cat, dog, hen")
+
+    assert at.segmented_control(key="ws_orientation").value == "Landscape"
+    assert _preview_is_landscape(at)
+    assert all(_is_landscape(page) for page in _sheet_sent_to_printer(at))
+
+
+def test_choosing_portrait_turns_the_same_sheet_and_is_remembered(drawn) -> None:
+    at = _make(_word_search_home(), "cat, dog, hen")
+    grid = at.session_state["ws_sheet"]["puzzle"].grid
+    requests = len(drawn)
+
+    at.segmented_control(key="ws_orientation").set_value("Portrait").run()
+
+    assert not at.exception
+    # The same puzzle on a different page: no new grid, nothing drawn again.
+    assert at.session_state["ws_sheet"]["puzzle"].grid == grid
+    assert len(drawn) == requests
+    assert not _preview_is_landscape(at)
+    assert not any(_is_landscape(page) for page in _sheet_sent_to_printer(at))
+
+    at.button(key="ws_make_another").click().run()
+    assert not _preview_is_landscape(at)
+    at = _make(_word_search_home(), "cow, pig, fox")
+    assert at.segmented_control(key="ws_orientation").value == "Portrait"
+    assert not _preview_is_landscape(at)
+
+
+def test_a_sheet_from_history_can_be_turned_to_landscape(drawn) -> None:
+    # The Christmas sheet was made before landscape existed; it has to turn
+    # without being made, or paid for, again.
+    at = _make(_word_search_home(), "cat, dog, hen")
+    at.segmented_control(key="ws_orientation").set_value("Portrait").run()
+    grid = at.session_state["ws_sheet"]["puzzle"].grid
+    (item,) = list_library_items()
+    at.button(key="top_new_wordsearch").click().run()
+    at.button(key="home_history_link").click().run()
+    at.button(key=f"history_open_{item['id']}").click().run()
+
+    at.segmented_control(key="ws_orientation").set_value("Landscape").run()
+
+    assert not at.exception
+    assert at.session_state["ws_sheet"]["puzzle"].grid == grid
+    assert all(_is_landscape(page) for page in _sheet_sent_to_printer(at))
+    assert len(drawn) == 3
+
+
+def test_tapping_the_chosen_orientation_again_does_not_clear_it(drawn) -> None:
+    # A segmented control hands back None when its selection is tapped off.
+    at = _make(_word_search_home(), "cat, dog, hen")
+    at.segmented_control(key="ws_orientation").set_value("Portrait").run()
+
+    at.segmented_control(key="ws_orientation").set_value(None).run()
+
+    assert not at.exception
+    assert at.segmented_control(key="ws_orientation").value == "Portrait"
+    assert not _preview_is_landscape(at)

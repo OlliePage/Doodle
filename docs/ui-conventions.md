@@ -18,6 +18,7 @@ them. The same setting reads the same wherever it appears:
 |---|---|
 | Caption text | `Caption (optional)` |
 | Caption size | `Caption size (pt)` |
+| Which way round the page is | `Orientation` |
 | Margin around the artwork | `Margin (mm)` |
 | Margin around a badge grid | `Outer margin (mm)` |
 
