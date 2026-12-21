@@ -8,7 +8,7 @@ from typing import Protocol, Sequence
 
 import pymupdf
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape as sideways
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
@@ -44,7 +44,18 @@ TITLE_MAX = 46.0
 INSTRUCTION_H = mm_to_pt(8)
 FOOTER_H = mm_to_pt(6)
 PANEL_LABEL_H = mm_to_pt(9)
+BANK_PAD = mm_to_pt(5)
 WORD_LINE_H = mm_to_pt(9)
+PICTURE_GAP = mm_to_pt(4)
+CHECKBOX_ROOM = mm_to_pt(9)
+SMALLEST_WORD = 9.0
+# Only for a word too long for its place, which would otherwise run into the
+# next one's tick-box; the rest of the list keeps its size.
+SQUEEZED_WORD = 4.0
+# Smaller than this a picture is a smudge, and no use as a clue.
+MIN_PICTURE = mm_to_pt(7)
+
+PageSize = tuple[float, float]
 
 
 class PlacementLike(Protocol):
@@ -69,11 +80,11 @@ def _register_fonts() -> None:
         pdfmetrics.registerFont(TTFont(name, str(FONT_DIR / file)))
 
 
-def _content_box() -> tuple[float, float, float, float]:
+def _content_box(page: PageSize = A4) -> tuple[float, float, float, float]:
     """Left, bottom, right, top of the area inside the frame's padding."""
 
     inset = FRAME_INSET + CONTENT_PAD
-    return inset, inset, A4[0] - inset, A4[1] - inset
+    return inset, inset, page[0] - inset, page[1] - inset
 
 
 def grid_layout(
@@ -115,8 +126,8 @@ def _star(pdf: canvas.Canvas, cx: float, cy: float, radius: float) -> None:
     pdf.drawPath(path, stroke=1, fill=1)
 
 
-def _draw_frame(pdf: canvas.Canvas) -> None:
-    width, height = A4
+def _draw_frame(pdf: canvas.Canvas, page: PageSize) -> None:
+    width, height = page
     pdf.setStrokeColor(INK)
     pdf.setLineWidth(2.4)
     pdf.roundRect(
@@ -156,8 +167,8 @@ def _fit(text: str, font: str, size: float, width: float, floor: float) -> float
     return size
 
 
-def _draw_header(pdf: canvas.Canvas, top: float) -> None:
-    left, _bottom, right, _top = _content_box()
+def _draw_header(pdf: canvas.Canvas, page: PageSize) -> None:
+    left, _bottom, right, top = _content_box(page)
     baseline = top - mm_to_pt(5)
     pdf.setFillColor(SOFT_INK)
     pdf.setStrokeColor(SOFT_INK)
@@ -217,10 +228,12 @@ def _title_height(lines: list[str], size: float) -> float:
     return size * 1.25 + (len(lines) - 1) * size * 1.05
 
 
-def _draw_title(pdf: canvas.Canvas, text: str, top: float, *, outline: bool) -> float:
+def _draw_title(
+    pdf: canvas.Canvas, text: str, top: float, page: PageSize, *, outline: bool
+) -> float:
     """Draw the title below `top` and return its height."""
 
-    left, _bottom, right, _top = _content_box()
+    left, _bottom, right, _top = _content_box(page)
     lines, size = title_layout(text, right - left)
     pdf.saveState()
     pdf.setFillColor(INK)
@@ -235,7 +248,7 @@ def _draw_title(pdf: canvas.Canvas, text: str, top: float, *, outline: bool) -> 
         # which turns the title into bubble letters a child can colour in.
         text_object.setTextRenderMode(1 if outline else 0)
         text_object.setTextOrigin(
-            (A4[0] - stringWidth(line, DISPLAY, size)) / 2, baseline
+            (page[0] - stringWidth(line, DISPLAY, size)) / 2, baseline
         )
         text_object.textOut(line)
         pdf.drawText(text_object)
@@ -243,20 +256,23 @@ def _draw_title(pdf: canvas.Canvas, text: str, top: float, *, outline: bool) -> 
     return _title_height(lines, size)
 
 
-def _draw_instruction(pdf: canvas.Canvas, text: str, top: float) -> None:
+def _draw_instruction(
+    pdf: canvas.Canvas, centre: float, width: float, top: float
+) -> None:
+    text = "Find each word, tick it off, then colour the pictures!"
     pdf.setFillColor(SOFT_INK)
-    pdf.setFont(TEXT, 13)
-    pdf.drawCentredString(A4[0] / 2, top - mm_to_pt(5.5), text)
+    pdf.setFont(TEXT, _fit(text, TEXT, 13, width, SMALLEST_WORD))
+    pdf.drawCentredString(centre, top - mm_to_pt(5.5), text)
 
 
 def _draw_grid(
-    pdf: canvas.Canvas, grid: Sequence[str], cell: float, top: float
+    pdf: canvas.Canvas, grid: Sequence[str], cell: float, top: float, centre: float
 ) -> float:
     """Draw the framed grid with its frame's top edge at `top`; return the
     left x of the first cell."""
 
     rows, cols = len(grid), len(grid[0])
-    left = (A4[0] - cols * cell) / 2
+    left = centre - cols * cell / 2
     cells_top = top - GRID_PAD
     pdf.setStrokeColor(INK)
     pdf.setLineWidth(2.2)
@@ -317,15 +333,65 @@ def _bank_layout(
     return per_row, rows, picture
 
 
+def _bank_row_height(picture: float, show_pictures: bool) -> float:
+    if show_pictures:
+        return picture + WORD_LINE_H + PICTURE_GAP
+    return WORD_LINE_H + mm_to_pt(2)
+
+
 def _bank_height(rows: int, picture: float, show_pictures: bool) -> float:
     if rows == 0:
         return 0.0
-    row_h = (
-        (picture + WORD_LINE_H + mm_to_pt(4))
-        if show_pictures
-        else WORD_LINE_H + mm_to_pt(2)
-    )
-    return PANEL_LABEL_H + rows * row_h + mm_to_pt(5)
+    row_h = _bank_row_height(picture, show_pictures)
+    return PANEL_LABEL_H + rows * row_h + BANK_PAD
+
+
+def _word_size(words: Sequence[str], width: float, largest: float) -> float:
+    # One size for every word, set by the longest: words in mixed sizes read as
+    # a mistake, and a short word printed bigger looks more important.
+    return min(_fit(word, TEXT_BOLD, largest, width, SMALLEST_WORD) for word in words)
+
+
+def _side_bank_layout(
+    words: Sequence[str], width: float, height: float, show_pictures: bool
+) -> tuple[int, float, float]:
+    """Items per row, row height and picture size for a panel beside the grid.
+
+    Under an upright grid the panel is a wide strip and takes the height it
+    needs. Beside a landscape one its size is fixed by the grid, so every
+    arrangement is tried and the one with the biggest pictures and words wins.
+    A picture size of nought means there is only room for the words.
+    """
+
+    line = _bank_row_height(0.0, show_pictures)
+    best = (1, height / len(words), 0.0)
+    best_score = 0.0
+    for per_row in range(1, len(words) + 1):
+        room = width / per_row - CHECKBOX_ROOM
+        if room <= 0:
+            break
+        row_h = height / math.ceil(len(words) / per_row)
+        smallest = min(_fit(word, TEXT_BOLD, 16, room, SQUEEZED_WORD) for word in words)
+        if show_pictures:
+            picture = min(row_h - line, width / per_row * 0.62, MAX_PICTURE)
+            if picture < MIN_PICTURE:
+                continue
+            # Spare height goes between the rows only up to a point, or two
+            # rows drift to the top and bottom of the panel.
+            row_h = min(row_h, picture + line + mm_to_pt(6))
+            space = picture
+        else:
+            picture = 0.0
+            row_h = space = min(row_h, mm_to_pt(14))
+        # The words count double: a child has to read the longest of them, and
+        # a slightly bigger picture does not make up for one she cannot.
+        score = space * smallest**2
+        if score > best_score:
+            best_score = score
+            best = (per_row, row_h, picture)
+    if show_pictures and not best_score:
+        return _side_bank_layout(words, width, height, False)
+    return best
 
 
 def _checkbox(pdf: canvas.Canvas, x: float, baseline: float, size: float) -> None:
@@ -340,17 +406,18 @@ def _draw_word_bank(
     clues: dict[str, bytes | None],
     shown,
     show_pictures: bool,
+    *,
+    left: float,
+    right: float,
     top: float,
     height: float,
-    picture_override: float | None = None,
+    per_row: int,
+    row_h: float,
+    picture: float,
 ) -> None:
-    left, _bottom, right, _top = _content_box()
-    inner_left, inner_right = left + mm_to_pt(5), right - mm_to_pt(5)
-    per_row, rows, picture = _bank_layout(
-        len(words), inner_right - inner_left, show_pictures
-    )
-    if picture_override:
-        picture = picture_override
+    inner_left, inner_right = left + BANK_PAD, right - BANK_PAD
+    centre = (left + right) / 2
+    rows = math.ceil(len(words) / per_row)
 
     pdf.setStrokeColor(INK)
     pdf.setLineWidth(1.6)
@@ -362,7 +429,7 @@ def _draw_word_bank(
     label_h = mm_to_pt(8.5)
     pdf.setFillColor(colors.white)
     pdf.roundRect(
-        (A4[0] - label_w) / 2,
+        centre - label_w / 2,
         top - label_h / 2,
         label_w,
         label_h,
@@ -372,30 +439,18 @@ def _draw_word_bank(
     )
     pdf.setFillColor(INK)
     pdf.setFont(DISPLAY, label_size)
-    pdf.drawCentredString(A4[0] / 2, top - label_size * 0.32, label)
+    pdf.drawCentredString(centre, top - label_size * 0.32, label)
 
     item_w = (inner_right - inner_left) / per_row
-    row_h = (
-        (picture + WORD_LINE_H + mm_to_pt(4))
-        if show_pictures
-        else WORD_LINE_H + mm_to_pt(2)
-    )
     used_h = rows * row_h
     first_top = (
         top - PANEL_LABEL_H - (height - PANEL_LABEL_H - used_h) / 2 + mm_to_pt(1)
     )
 
-    # One size for every word, set by the longest: words in mixed sizes read as
-    # a mistake, and a short word printed bigger looks more important.
-    size = min(
-        _fit(
-            shown(word),
-            TEXT_BOLD,
-            18 if not show_pictures else 16,
-            item_w - mm_to_pt(9),
-            9,
-        )
-        for word in words
+    size = _word_size(
+        [shown(word) for word in words],
+        item_w - CHECKBOX_ROOM,
+        16 if show_pictures else 18,
     )
 
     for index, word in enumerate(words):
@@ -407,6 +462,7 @@ def _draw_word_bank(
         cx = row_left + (col + 0.5) * item_w
         y_top = first_top - row * row_h
         text = shown(word)
+        fitted = _fit(text, TEXT_BOLD, size, item_w - CHECKBOX_ROOM, SQUEEZED_WORD)
         if show_pictures:
             image = clues.get(word)
             if image:
@@ -415,21 +471,21 @@ def _draw_word_bank(
                 )
             baseline = y_top - picture - mm_to_pt(6.5)
         else:
-            baseline = y_top - mm_to_pt(7)
-        box = size * 0.72
-        text_w = stringWidth(text, TEXT_BOLD, size)
+            baseline = y_top - min(mm_to_pt(7), row_h * 0.7)
+        box = fitted * 0.72
+        text_w = stringWidth(text, TEXT_BOLD, fitted)
         start = cx - (text_w + box + mm_to_pt(2)) / 2
         _checkbox(pdf, start, baseline, box)
         pdf.setFillColor(INK)
-        pdf.setFont(TEXT_BOLD, size)
+        pdf.setFont(TEXT_BOLD, fitted)
         pdf.drawString(start + box + mm_to_pt(2), baseline, text)
 
 
-def _draw_footer(pdf: canvas.Canvas, text: str) -> None:
-    _left, bottom, _right, _top = _content_box()
+def _draw_footer(pdf: canvas.Canvas, text: str, page: PageSize) -> None:
+    _left, bottom, _right, _top = _content_box(page)
     pdf.setFillColor(SOFT_INK)
     pdf.setFont(TEXT, 9)
-    pdf.drawCentredString(A4[0] / 2, bottom - mm_to_pt(1), text)
+    pdf.drawCentredString(page[0] / 2, bottom - mm_to_pt(1), text)
 
 
 def _draw_ring(
@@ -485,39 +541,27 @@ def answer_lines(words: list[str], width: float) -> list[str]:
     return list(words)
 
 
-def create_wordsearch_pdf(
-    puzzle: PuzzleLike,
-    *,
-    title: str,
+def _draw_upright_puzzle(
+    pdf: canvas.Canvas,
+    grid: Sequence[str],
+    words: list[str],
     clues: dict[str, bytes | None],
+    shown,
     show_pictures: bool,
-    answers: bool = True,
-) -> bytes:
-    _register_fonts()
-    grid = puzzle.grid
+    title: str,
+) -> float:
+    """The grid across the page with its words beneath; return the cell size."""
+
+    left, bottom, right, top = _content_box(A4)
+    centre = A4[0] / 2
     rows, cols = len(grid), len(grid[0])
-    words = [p.display for p in puzzle.placements]
-    # Printed in the grid's own case: a four-year-old matches the shapes of
-    # letters, and "cat" under a grid of capitals is three shapes she has to
-    # translate before she can look for them.
-    capitals = any(letter.isupper() for letter in "".join(grid))
 
-    def shown(word: str) -> str:
-        return word.upper() if capitals else word.lower()
-
-    left, bottom, right, top = _content_box()
-    buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=A4)
-    pdf.setTitle(title)
-
-    # Page 1: every block is measured first, then the spare height is shared
-    # out as equal gaps, so a small grid sits in a balanced page rather than
-    # at the top of an empty one.
-    _draw_frame(pdf)
-    _draw_header(pdf, top)
+    # Every block is measured first, then the spare height is shared out as
+    # equal gaps, so a small grid sits in a balanced page rather than at the
+    # top of an empty one.
     title_h = _title_height(*title_layout(title, right - left))
     per_row, bank_rows, picture = _bank_layout(
-        len(words), right - left - mm_to_pt(10), show_pictures
+        len(words), right - left - 2 * BANK_PAD, show_pictures
     )
     available = (top - HEADER_H) - (bottom + FOOTER_H) - title_h - INSTRUCTION_H
     bank_h = _bank_height(bank_rows, picture, show_pictures)
@@ -539,13 +583,11 @@ def create_wordsearch_pdf(
     gap = SECTION_GAP + max(0.0, spare) / 3
 
     cursor = top - HEADER_H - max(0.0, spare) / 6
-    _draw_title(pdf, title, cursor, outline=True)
+    _draw_title(pdf, title, cursor, A4, outline=True)
     cursor -= title_h
-    _draw_instruction(
-        pdf, "Find each word, tick it off, then colour the pictures!", cursor
-    )
+    _draw_instruction(pdf, centre, right - left, cursor)
     cursor -= INSTRUCTION_H + gap
-    _draw_grid(pdf, grid, cell, cursor)
+    _draw_grid(pdf, grid, cell, cursor, centre)
     cursor -= grid_h + gap
     if words:
         _draw_word_bank(
@@ -554,10 +596,109 @@ def create_wordsearch_pdf(
             clues,
             shown,
             show_pictures,
-            cursor,
-            bank_h,
-            picture_override=picture if show_pictures else None,
+            left=left,
+            right=right,
+            top=cursor,
+            height=bank_h,
+            per_row=per_row,
+            row_h=_bank_row_height(picture, show_pictures),
+            picture=picture,
         )
+    return cell
+
+
+def _draw_landscape_puzzle(
+    pdf: canvas.Canvas,
+    grid: Sequence[str],
+    words: list[str],
+    clues: dict[str, bytes | None],
+    shown,
+    show_pictures: bool,
+    title: str,
+) -> float:
+    """The grid on the left with its words beside it; return the cell size.
+
+    For a car tray, which is wider than it is deep. The words go beside the
+    grid because under it they would take the height the letters need.
+    """
+
+    page = sideways(A4)
+    left, bottom, right, top = _content_box(page)
+    rows, cols = len(grid), len(grid[0])
+
+    title_top = top - HEADER_H
+    title_h = _draw_title(pdf, title, title_top, page, outline=True)
+    body_top = title_top - title_h - mm_to_pt(2)
+    body_h = body_top - bottom - FOOTER_H
+    cell = min(
+        (body_h - 2 * GRID_PAD) / rows,
+        ((right - left) * 0.6 - 2 * GRID_PAD) / cols,
+        MAX_CELL_PT,
+    )
+    grid_w = cols * cell + 2 * GRID_PAD
+    _draw_grid(pdf, grid, cell, body_top, left + grid_w / 2)
+
+    bank_left = left + grid_w + SECTION_GAP
+    _draw_instruction(pdf, (bank_left + right) / 2, right - bank_left, body_top)
+    if words:
+        # Level with the bottom of the grid, so the two read as one block. The
+        # label rides on the panel's top edge, hence the extra room above it.
+        bank_top = body_top - INSTRUCTION_H - mm_to_pt(5)
+        bank_h = bank_top - (body_top - rows * cell - 2 * GRID_PAD)
+        per_row, row_h, picture = _side_bank_layout(
+            [shown(word) for word in words],
+            right - bank_left - 2 * BANK_PAD,
+            bank_h - PANEL_LABEL_H - mm_to_pt(2),
+            show_pictures,
+        )
+        _draw_word_bank(
+            pdf,
+            words,
+            clues,
+            shown,
+            picture > 0,
+            left=bank_left,
+            right=right,
+            top=bank_top,
+            height=bank_h,
+            per_row=per_row,
+            row_h=row_h,
+            picture=picture,
+        )
+    return cell
+
+
+def create_wordsearch_pdf(
+    puzzle: PuzzleLike,
+    *,
+    title: str,
+    clues: dict[str, bytes | None],
+    show_pictures: bool,
+    answers: bool = True,
+    landscape: bool = False,
+) -> bytes:
+    _register_fonts()
+    grid = puzzle.grid
+    rows = len(grid)
+    words = [p.display for p in puzzle.placements]
+    # Printed in the grid's own case: a four-year-old matches the shapes of
+    # letters, and "cat" under a grid of capitals is three shapes she has to
+    # translate before she can look for them.
+    capitals = any(letter.isupper() for letter in "".join(grid))
+
+    def shown(word: str) -> str:
+        return word.upper() if capitals else word.lower()
+
+    page = sideways(A4) if landscape else A4
+    left, bottom, right, top = _content_box(page)
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=page)
+    pdf.setTitle(title)
+
+    _draw_frame(pdf, page)
+    _draw_header(pdf, page)
+    draw_puzzle = _draw_landscape_puzzle if landscape else _draw_upright_puzzle
+    cell = draw_puzzle(pdf, grid, words, clues, shown, show_pictures, title)
     if not answers:
         # Printed double-sided, an answer page lands on the back of the puzzle,
         # and children learn to turn it over; without it the sheet is one page
@@ -565,25 +706,29 @@ def create_wordsearch_pdf(
         pdf.showPage()
         pdf.save()
         return buffer.getvalue()
-    _draw_footer(pdf, "Answers are on the next page")
+    _draw_footer(pdf, "Answers are on the next page", page)
     pdf.showPage()
 
     # Page 2: the key, for the grown-up. Smaller, so it reads as a key rather
     # than a second copy to hand out.
-    _draw_frame(pdf)
-    title_h = _draw_title(pdf, "Answers", top - mm_to_pt(2), outline=False)
-    answer_cell = min(cell, mm_to_pt(15))
+    _draw_frame(pdf, page)
+    title_h = _draw_title(pdf, "Answers", top - mm_to_pt(2), page, outline=False)
+    lines = answer_lines([shown(w) for w in words], right - left - mm_to_pt(8))
     grid_top = top - mm_to_pt(2) - title_h - SECTION_GAP
-    grid_left = _draw_grid(pdf, grid, answer_cell, grid_top)
+    list_h = SECTION_GAP + mm_to_pt(4) + len(lines) * 20
+    answer_cell = min(
+        cell,
+        mm_to_pt(15),
+        (grid_top - bottom - list_h - 2 * GRID_PAD) / rows,
+    )
+    grid_left = _draw_grid(pdf, grid, answer_cell, grid_top, page[0] / 2)
     for placement in puzzle.placements:
         _draw_ring(pdf, placement, grid_left, grid_top - GRID_PAD, answer_cell)
     list_top = grid_top - rows * answer_cell - 2 * GRID_PAD - SECTION_GAP
     pdf.setFillColor(INK)
     pdf.setFont(TEXT_BOLD, 13)
-    for index, line in enumerate(
-        answer_lines([shown(w) for w in words], right - left - mm_to_pt(8))
-    ):
-        pdf.drawCentredString(A4[0] / 2, list_top - mm_to_pt(4) - index * 20, line)
+    for index, line in enumerate(lines):
+        pdf.drawCentredString(page[0] / 2, list_top - mm_to_pt(4) - index * 20, line)
     pdf.showPage()
     pdf.save()
     return buffer.getvalue()

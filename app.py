@@ -1017,6 +1017,7 @@ def _start_new_doodle() -> None:
 COLOURING_MODE = "Colouring page"
 WORD_SEARCH_MODE = "Word search"
 _WORD_DIRECTIONS = ("across", "down", "diagonal", "backwards")
+_ORIENTATIONS = ("Landscape", "Portrait")
 
 
 def _home_mode() -> str:
@@ -1273,6 +1274,40 @@ def _render_own_word_search_settings() -> None:
     )
 
 
+def _word_search_orientation(settings: dict) -> str:
+    # Landscape unless told otherwise: the word searches are done on a car
+    # tray, which is wider than it is deep.
+    saved = settings.get("wordsearch_orientation")
+    return saved if saved in _ORIENTATIONS else _ORIENTATIONS[0]
+
+
+def _set_out_word_sheet(sheet: dict, orientation: str) -> None:
+    """Put the sheet's puzzle on the page, replacing any earlier layout.
+
+    Separate from making the puzzle, so that turning the page keeps the same
+    grid and the same pictures.
+    """
+
+    def laid_out(*, answers: bool) -> bytes:
+        return create_wordsearch_pdf(
+            sheet["puzzle"],
+            title=sheet["title"],
+            clues=sheet["clues"],
+            show_pictures=sheet["pictures"],
+            answers=answers,
+            landscape=orientation == "Landscape",
+        )
+
+    pdf = laid_out(answers=True)
+    sheet.update(
+        orientation=orientation,
+        pdf=pdf,
+        pdf_puzzle_only=laid_out(answers=False),
+        preview=preview_png(pdf),
+        answers=preview_png(pdf, page=1),
+    )
+
+
 def _build_word_sheet(
     words: list[tuple[str, str]],
     settings_dict: dict,
@@ -1291,7 +1326,8 @@ def _build_word_sheet(
     puzzle = build_puzzle(words, settings, seed)
     provider_id = _active_provider_id()
     spec = get_provider(provider_id)
-    model = _model_for(provider_id, spec, load_settings())
+    saved = load_settings()
+    model = _model_for(provider_id, spec, saved)
     api_key, _source = _provider_key(provider_id)
     clues: dict[str, bytes | None] = {}
     if pictures and puzzle.placements:
@@ -1301,13 +1337,7 @@ def _build_word_sheet(
             model=model,
             api_key=api_key,
         )
-    pdf = create_wordsearch_pdf(
-        puzzle, title=title, clues=clues, show_pictures=pictures, answers=True
-    )
-    puzzle_only = create_wordsearch_pdf(
-        puzzle, title=title, clues=clues, show_pictures=pictures, answers=False
-    )
-    return {
+    sheet = {
         "words": [tuple(w) for w in words],
         "settings": settings.to_dict(),
         "seed": seed,
@@ -1315,15 +1345,14 @@ def _build_word_sheet(
         "pictures": pictures,
         "model": model,
         "puzzle": puzzle,
-        "pdf": pdf,
-        "pdf_puzzle_only": puzzle_only,
-        "preview": preview_png(pdf),
-        "answers": preview_png(pdf, page=1),
+        "clues": clues,
         "left_out": list(left_out),
         "pictures_failed": bool(
             pictures and puzzle.placements and not any(clues.values())
         ),
     }
+    _set_out_word_sheet(sheet, _word_search_orientation(saved))
+    return sheet
 
 
 def _word_sheet_metadata(sheet: dict) -> dict:
@@ -1549,6 +1578,16 @@ def _make_another_word_search() -> None:
     st.rerun()
 
 
+def _choose_word_search_orientation() -> None:
+    chosen = st.session_state.ws_orientation
+    # Tapping the chosen half again clears a segmented control. A page always
+    # has a shape, so the saved one stands and is drawn back in on this run.
+    if chosen:
+        settings = load_settings()
+        settings["wordsearch_orientation"] = chosen
+        save_settings(settings)
+
+
 def _choose_word_search_answers() -> None:
     settings = load_settings()
     settings["wordsearch_print_answers"] = bool(st.session_state.ws_print_answers)
@@ -1599,6 +1638,20 @@ def _render_word_search_result() -> None:
             "The pictures could not be drawn, so the sheet has the words only.",
             icon=":material/info:",
         )
+    orientation = _word_search_orientation(load_settings())
+    if sheet["orientation"] != orientation:
+        _set_out_word_sheet(sheet, orientation)
+    st.session_state.ws_orientation = orientation
+    # Above the preview, because the two shapes differ in height and a control
+    # beneath would jump away from the finger that just tapped it.
+    st.segmented_control(
+        "Orientation",
+        _ORIENTATIONS,
+        key="ws_orientation",
+        on_change=_choose_word_search_orientation,
+        help="Landscape puts the words beside the grid, so the page fits a car "
+        "tray the right way up. Portrait puts them underneath.",
+    )
     st.image(sheet["preview"], width="stretch")
     if sheet["pictures"]:
         drawn_with = _model_line(
@@ -3265,6 +3318,7 @@ def _draw_character_portraits(
     faces, photos = _portrait_references(
         tuple(photos), tuple(faces), spec.max_reference_images
     )
+
     def request(expression: str) -> dict:
         return dict(
             provider_id=provider_id,
@@ -3290,7 +3344,8 @@ def _draw_character_portraits(
     if count <= 1:
         return [("", refine_with_provider(**request(DEFAULT_PORTRAIT_EXPRESSION)))]
     expressions = [
-        PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)] for index in range(count)
+        PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)]
+        for index in range(count)
     ]
     with ThreadPoolExecutor(max_workers=count) as pool:
         futures = [

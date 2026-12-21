@@ -81,6 +81,13 @@ History brings the same sheet back.
   clue is a picture with the word printed under it, laid out in a row or two.
 - **Page 2:** the answer key, which is the same grid with each word ringed.
 
+The sheet comes in two orientations, chosen above the preview and remembered
+(added 2026-12-21, because Ollie's daughter does them on a car tray, which is
+wider than it is deep). Landscape, the default, has the grid on the left and the
+clue list beside it, so the letters keep their size. Portrait has the clue list
+underneath, as described above. Changing it turns the same puzzle: the grid and
+pictures stay as they are, and nothing is drawn again.
+
 Letters use a clear sans-serif font. The 2-3 and 4-5 presets use at least
 24 pt.
 
