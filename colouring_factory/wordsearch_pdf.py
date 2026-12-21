@@ -49,6 +49,11 @@ WORD_LINE_H = mm_to_pt(9)
 PICTURE_GAP = mm_to_pt(4)
 CHECKBOX_ROOM = mm_to_pt(9)
 SMALLEST_WORD = 9.0
+# Only for a word too long for its place, which would otherwise run into the
+# next one's tick-box; the rest of the list keeps its size.
+SQUEEZED_WORD = 4.0
+# Smaller than this a picture is a smudge, and no use as a clue.
+MIN_PICTURE = mm_to_pt(7)
 
 PageSize = tuple[float, float]
 
@@ -355,29 +360,37 @@ def _side_bank_layout(
     Under an upright grid the panel is a wide strip and takes the height it
     needs. Beside a landscape one its size is fixed by the grid, so every
     arrangement is tried and the one with the biggest pictures and words wins.
+    A picture size of nought means there is only room for the words.
     """
 
-    line = WORD_LINE_H + (PICTURE_GAP if show_pictures else mm_to_pt(2))
+    line = _bank_row_height(0.0, show_pictures)
     best = (1, height / len(words), 0.0)
-    best_score = -1.0
+    best_score = 0.0
     for per_row in range(1, len(words) + 1):
         room = width / per_row - CHECKBOX_ROOM
         if room <= 0:
             break
         row_h = height / math.ceil(len(words) / per_row)
-        size = _word_size(words, room, 16)
-        fits = all(stringWidth(word, TEXT_BOLD, size) <= room for word in words)
-        picture = min(row_h - line, width / per_row * 0.62, MAX_PICTURE)
+        smallest = min(_fit(word, TEXT_BOLD, 16, room, SQUEEZED_WORD) for word in words)
         if show_pictures:
-            score = max(picture, 0.0) * size
+            picture = min(row_h - line, width / per_row * 0.62, MAX_PICTURE)
+            if picture < MIN_PICTURE:
+                continue
+            # Spare height goes between the rows only up to a point, or two
+            # rows drift to the top and bottom of the panel.
+            row_h = min(row_h, picture + line + mm_to_pt(6))
+            space = picture
         else:
-            score = min(row_h, mm_to_pt(14)) * size
-        # Words that run into each other cannot be read at any picture size.
-        if not fits:
-            score = 0.0
+            picture = 0.0
+            row_h = space = min(row_h, mm_to_pt(14))
+        # The words count double: a child has to read the longest of them, and
+        # a slightly bigger picture does not make up for one she cannot.
+        score = space * smallest**2
         if score > best_score:
             best_score = score
-            best = (per_row, row_h, max(picture, 0.0) if show_pictures else 0.0)
+            best = (per_row, row_h, picture)
+    if show_pictures and not best_score:
+        return _side_bank_layout(words, width, height, False)
     return best
 
 
@@ -449,6 +462,7 @@ def _draw_word_bank(
         cx = row_left + (col + 0.5) * item_w
         y_top = first_top - row * row_h
         text = shown(word)
+        fitted = _fit(text, TEXT_BOLD, size, item_w - CHECKBOX_ROOM, SQUEEZED_WORD)
         if show_pictures:
             image = clues.get(word)
             if image:
@@ -457,13 +471,13 @@ def _draw_word_bank(
                 )
             baseline = y_top - picture - mm_to_pt(6.5)
         else:
-            baseline = y_top - mm_to_pt(7)
-        box = size * 0.72
-        text_w = stringWidth(text, TEXT_BOLD, size)
+            baseline = y_top - min(mm_to_pt(7), row_h * 0.7)
+        box = fitted * 0.72
+        text_w = stringWidth(text, TEXT_BOLD, fitted)
         start = cx - (text_w + box + mm_to_pt(2)) / 2
         _checkbox(pdf, start, baseline, box)
         pdf.setFillColor(INK)
-        pdf.setFont(TEXT_BOLD, size)
+        pdf.setFont(TEXT_BOLD, fitted)
         pdf.drawString(start + box + mm_to_pt(2), baseline, text)
 
 
@@ -642,7 +656,7 @@ def _draw_landscape_puzzle(
             words,
             clues,
             shown,
-            show_pictures,
+            picture > 0,
             left=bank_left,
             right=right,
             top=bank_top,

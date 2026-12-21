@@ -275,3 +275,99 @@ def test_nothing_on_a_landscape_sheet_overlaps_or_leaves_the_frame() -> None:
                 for b in listed[i + 1 :]:
                     same_row = abs(a[1] - b[1]) < 2
                     assert not (same_row and a[0] < b[2] and b[0] < a[2])
+
+
+def _listed_words(pdf: bytes, words: list[str]) -> list[tuple]:
+    wanted = {w.upper() for w in words}
+    return [s["bbox"] for s in _spans(pdf) if s["text"].strip() in wanted]
+
+
+def _none_touch(boxes: list[tuple]) -> bool:
+    # Line boxes carry empty space above and below the letters, so only the
+    # middle half of each is compared vertically. The tick-box is part of the
+    # word: it stands just to the left, with a gap between.
+    def core(b):
+        quarter = (b[3] - b[1]) / 4
+        return b[0] - 8, b[1] + quarter, b[2], b[3] - quarter
+
+    cores = [core(b) for b in boxes]
+    return not any(
+        a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+        for i, a in enumerate(cores)
+        for b in cores[i + 1 :]
+    )
+
+
+def test_one_long_word_does_not_shrink_every_picture_beside_the_grid() -> None:
+    import pymupdf
+
+    words = [
+        *CHRISTMAS,
+        "father christmas",
+        "robin",
+        "angel",
+        "holly",
+        "sack",
+    ]
+    letters = [(w, w.upper().replace(" ", "")) for w in words]
+    from colouring_factory.wordsearch import WordSearchSettings, build_puzzle
+
+    puzzle = build_puzzle(
+        letters,
+        WordSearchSettings(15, 15, 15, 2, 15, frozenset({"across", "down"})),
+        3,
+    )
+    assert puzzle.skipped == ()
+    pdf = create_wordsearch_pdf(
+        puzzle,
+        title="T",
+        clues={w: DINO for w in words},
+        show_pictures=True,
+        landscape=True,
+    )
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        pictures = [i["bbox"] for i in document[0].get_image_info()]
+    assert len(pictures) == len(words)
+    # About 9 mm: small, but still something a child can recognise and colour.
+    assert min(max(b[2] - b[0], b[3] - b[1]) for b in pictures) >= 25
+    listed = _listed_words(pdf, words)
+    assert len(listed) == len(words)
+    assert _none_touch(listed)
+
+
+def test_a_very_long_list_drops_the_pictures_rather_than_piling_up() -> None:
+    import itertools
+
+    import pymupdf
+
+    words = ["".join(t) for t in itertools.product("bcdfg", "aeiou", "nt")]
+    assert len(words) == 50
+    puzzle = _real_puzzle(15, words)
+    pdf = create_wordsearch_pdf(
+        puzzle,
+        title="T",
+        clues={w: DINO for w in words},
+        show_pictures=True,
+        landscape=True,
+    )
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        assert document[0].get_image_info() == []
+    listed = _listed_words(pdf, words)
+    assert len(listed) == len(puzzle.placements)
+    assert _none_touch(listed)
+
+
+def test_long_words_do_not_run_into_each_other_on_an_upright_sheet() -> None:
+    words = [*LONG, *CHRISTMAS][:14]
+    pdf = create_wordsearch_pdf(
+        _real_puzzle(14, words),
+        title="T",
+        clues={w: DINO for w in words},
+        show_pictures=True,
+    )
+
+    listed = _listed_words(pdf, words)
+    assert len(listed) == len(words)
+    assert _none_touch(listed)
