@@ -1317,12 +1317,26 @@ def _word_meanings(words: list[tuple[str, str]], topic: str) -> dict[str, str] |
 
     provider_id = _active_provider_id()
     api_key, _source = _provider_key(provider_id)
+    shown = [display for display, _letters in words]
+    # Only the characters on this sheet: a child's description has no business
+    # in a question about pyramids.
+    on_the_sheet = {word.strip().lower() for word in shown}
     return meanings_for_sheet(
-        [display for display, _letters in words],
+        shown,
         topic=topic,
         people=[
-            f"{c.name} ({', '.join(filter(None, (c.kind, c.age)))})"
+            " ".join(
+                filter(
+                    None,
+                    (
+                        f"{c.name} ({', '.join(filter(None, (c.kind, c.age)))}).",
+                        c.appearance,
+                        c.marks and f"Always has: {c.marks}.",
+                    ),
+                )
+            )
             for c in list_characters()
+            if c.name.strip().lower() in on_the_sheet
         ],
         provider_id=provider_id,
         api_key=api_key,

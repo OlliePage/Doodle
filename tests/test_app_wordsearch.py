@@ -575,6 +575,37 @@ def _other_picture() -> bytes:
     return buffer.getvalue()
 
 
+def test_a_saved_character_on_the_sheet_is_described_to_the_model(
+    monkeypatch, drawn
+) -> None:
+    # Told only "Aria (person)", the model guessed, and Ollie's daughter was
+    # drawn as a boy in glasses.
+    from colouring_factory.characters import save_character
+
+    for name, looks in (
+        ("Aria", "She has straight hair in a loose ponytail."),
+        ("Biscuit", "A spaniel with a torn ear."),
+    ):
+        save_character(
+            photo=_other_picture(),
+            portrait=_other_picture(),
+            name=name,
+            kind="person",
+            marks="",
+            appearance=looks,
+        )
+    asked = _text_model(
+        monkeypatch, {"aria": "girl with a loose ponytail", "daddy": "daddy"}
+    )
+    at = _make(_word_search_home(), "aria, daddy")
+
+    assert not at.exception
+    (question,) = asked
+    assert "She has straight hair in a loose ponytail." in question
+    # Nobody else's description is needed, so it is not sent.
+    assert "Biscuit" not in question and "spaniel" not in question
+
+
 def test_a_sheet_without_pictures_does_not_ask_what_words_mean(
     monkeypatch, drawn
 ) -> None:

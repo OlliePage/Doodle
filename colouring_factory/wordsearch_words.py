@@ -435,8 +435,9 @@ _MEANING_INSTRUCTION = (
     "list is a Christmas tree. Use two to six plain words that can mean only "
     "one thing, for one person, animal or object.\n"
     "- A name means a person, unless the list or topic says otherwise. Say what "
-    "they look like, never the name, and make each one easy to tell apart by "
-    "hair, glasses or clothes.\n"
+    "they look like, never the name: a girl, boy, woman or man, not just a "
+    "person, and one thing about their hair, glasses or clothes that nobody "
+    "else on the list has. Where the family has described them, go by that.\n"
     "- No colours, no writing, and nothing frightening.\n"
     "- Give every word a different phrase.\n"
     'Reply with only a JSON array of strings, each written "word = phrase".'
@@ -467,7 +468,8 @@ def meanings_for_sheet(
         topic=f" The topic is: {topic.strip()}." if topic.strip() else "",
         words=", ".join(words),
         people=(
-            f"People and pets this family has told us about: {', '.join(people)}.\n"
+            "People and pets this family has told us about:\n"
+            + "".join(f"- {person}\n" for person in people)
             if people
             else ""
         ),
