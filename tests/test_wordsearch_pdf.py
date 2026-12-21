@@ -156,3 +156,122 @@ def test_the_answer_list_wraps_inside_the_frame() -> None:
     assert len(lines) >= 2
     assert all(stringWidth(line, TEXT_BOLD, 13) <= right - left for line in lines)
     assert " ".join(lines).replace("·", " ").split() == words
+
+
+CHRISTMAS = "santa tree snow bell gift star elf candy sleigh wreath".split()
+LONG = "caterpillar strawberry helicopter watermelon dragonfly".split()
+
+
+def _real_puzzle(size: int, words: list[str]):
+    from colouring_factory.wordsearch import WordSearchSettings, build_puzzle
+
+    settings = WordSearchSettings(
+        size, size, len(words), 2, 15, frozenset({"across", "down"})
+    )
+    return build_puzzle([(w, w.upper()) for w in words], settings, 3)
+
+
+def _spans(pdf: bytes, page: int = 0) -> list[dict]:
+    import pymupdf
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        return [
+            span
+            for block in document[page].get_text("dict")["blocks"]
+            for line in block.get("lines", [])
+            for span in line["spans"]
+            if span["text"].strip()
+        ]
+
+
+def _grid_letter_size(pdf: bytes) -> float:
+    return max(s["size"] for s in _spans(pdf) if len(s["text"].strip()) == 1)
+
+
+def test_a_landscape_sheet_is_wider_than_tall_and_still_whole() -> None:
+    puzzle = _real_puzzle(10, CHRISTMAS)
+    pdf = create_wordsearch_pdf(
+        puzzle,
+        title="Merry Christmas Word Hunt",
+        clues={w: DINO for w in CHRISTMAS},
+        show_pictures=True,
+        landscape=True,
+    )
+
+    pages = PdfReader(BytesIO(pdf)).pages
+    assert len(pages) == 2
+    for page in pages:
+        assert (round(page.mediabox.width), round(page.mediabox.height)) == (842, 595)
+        # Turned by its own shape, never by a rotation flag a printer may drop.
+        assert page.get("/Rotate", 0) == 0
+    text = pages[0].extract_text()
+    assert "Merry Christmas Word Hunt" in text
+    for word in CHRISTMAS:
+        assert word.upper() in text
+        assert word.upper() in pages[1].extract_text()
+
+
+def test_landscape_puts_the_words_beside_the_grid() -> None:
+    puzzle = _real_puzzle(10, CHRISTMAS)
+    spans = _spans(
+        create_wordsearch_pdf(
+            puzzle, title="T", clues={}, show_pictures=False, landscape=True
+        )
+    )
+    letters = [s["bbox"] for s in spans if s["text"].strip() in set("ABCDEFGHIJKLM")]
+    words = [s["bbox"] for s in spans if s["text"].strip().lower() in CHRISTMAS]
+    assert len(words) == len(CHRISTMAS)
+    # The first letters drawn are the title "T" and the grid; the grid is the
+    # whole left side, so every word starts to the right of every letter.
+    assert min(w[0] for w in words) > max(box[2] for box in letters)
+
+
+def test_landscape_letters_are_no_smaller_than_upright_ones_on_her_grid() -> None:
+    # Her usual sheet: a 10 x 10 grid and ten words with pictures. Turning the
+    # page must not cost her any letter size.
+    puzzle = _real_puzzle(10, CHRISTMAS)
+    clues = {w: DINO for w in CHRISTMAS}
+    upright, sideways = (
+        create_wordsearch_pdf(
+            puzzle, title="T", clues=clues, show_pictures=True, landscape=landscape
+        )
+        for landscape in (False, True)
+    )
+    assert _grid_letter_size(sideways) >= _grid_letter_size(upright)
+
+
+def test_nothing_on_a_landscape_sheet_overlaps_or_leaves_the_frame() -> None:
+    from colouring_factory.wordsearch_pdf import FRAME_INSET
+
+    cases = [
+        (5, ["cat", "dog", "hen"]),
+        (6, ["tree", "star", "gift", "santa", "bells"]),
+        (10, CHRISTMAS),
+        (15, [*LONG, *CHRISTMAS]),
+    ]
+    for size, words in cases:
+        puzzle = _real_puzzle(size, words)
+        assert puzzle.skipped == ()
+        for show_pictures in (True, False):
+            pdf = create_wordsearch_pdf(
+                puzzle,
+                title="Teddy bears naomi aria daddy mummy families",
+                clues={w: DINO for w in words},
+                show_pictures=show_pictures,
+                landscape=True,
+            )
+            for page in (0, 1):
+                boxes = [s["bbox"] for s in _spans(pdf, page)]
+                assert min(b[0] for b in boxes) >= FRAME_INSET
+                assert max(b[2] for b in boxes) <= 841.89 - FRAME_INSET
+                assert max(b[3] for b in boxes) <= 595.28 - FRAME_INSET
+            listed = [
+                s["bbox"]
+                for s in _spans(pdf)
+                if s["text"].strip().lower() in set(words)
+            ]
+            assert len(listed) == len(words)
+            for i, a in enumerate(listed):
+                for b in listed[i + 1 :]:
+                    same_row = abs(a[1] - b[1]) < 2
+                    assert not (same_row and a[0] < b[2] and b[0] < a[2])
