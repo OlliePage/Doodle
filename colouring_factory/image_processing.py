@@ -89,6 +89,28 @@ def normalise_line_art(image_bytes: bytes, options: ProcessingOptions) -> bytes:
     return output.getvalue()
 
 
+def tidy_shaded_art(image_bytes: bytes) -> bytes:
+    """A pencil drawing made ready to print with every grey kept.
+
+    The black-and-white pass above would reduce it to blotches. All this does
+    is drop any tint and set the paper to white, so a printer is not asked to
+    lay a pale grey film over the whole sheet.
+    """
+
+    if not image_bytes:
+        raise ValueError("No image data supplied.")
+
+    with Image.open(BytesIO(image_bytes)) as source:
+        gray = ImageOps.grayscale(_flatten_to_white(source))
+    gray = ImageOps.autocontrast(gray, cutoff=(0.1, 1))
+    stripped = Image.new(gray.mode, gray.size)
+    stripped.paste(gray)
+
+    output = BytesIO()
+    stripped.save(output, format="PNG", optimize=True)
+    return output.getvalue()
+
+
 def analyse_line_art(image_bytes: bytes) -> dict[str, Any]:
     with Image.open(BytesIO(image_bytes)) as image:
         gray = image.convert("L")

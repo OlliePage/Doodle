@@ -51,11 +51,17 @@ saved Doodle characters, drawn in their real likeness from one photo each.</em>
 
   <img src="samples/drop-a-picture-in-the-bar.png" width="600" alt="A dropped photo sitting as a thumbnail inside the prompt bar">
 
-- **Save the family characters.** Teach Doodle a favourite toy, a pet or a
-  person from one photo, and from then on you can tick them into any picture.
-  Each saved character even gets its own caricature portrait.
+- **Save the family characters.** Teach Doodle a person, a pet or a favourite
+  toy from their photos, and from then on you can tick them into any picture.
+  For a person, Doodle says which photos will help and why, then draws their
+  head from four sides and with six expressions for you to approve. Every
+  picture they appear in is drawn from those, so it stays them.
 
   <img src="docs/screenshots/characters.png" width="600" alt="The Your characters screen: three caricature portraits with Open as a doodle, Delete and Edit buttons, above the Add a character form">
+
+- **Lifelike pencil.** Pick *Lifelike pencil* as the style and the scene comes
+  back as a finished, shaded pencil drawing with your characters in it as they
+  really look: one for the wall instead of the crayons.
 
 - **Change your mind.** Under every picture is a *Make a change* box:
   *"give the dinosaur a party hat"*, *"move the fire engine away from the

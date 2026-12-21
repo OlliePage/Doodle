@@ -77,5 +77,16 @@ description is left out for people with a sheet, and still used for colouring.
 Badge redraws use the same references. People without a sheet, toys and named
 characters are drawn as before.
 
+**Lifelike pencil.** Added the same evening, when Ollie sent a pencil expression
+sheet of Aria and asked for that fidelity in invented scenes. A drawing style
+beside the others, in the same pencil as the sheets. It keeps its greys, carries
+its style with the picture, and hides what belongs to colouring in. It stays
+plainly a drawing on paper.
+
+**One of each.** Ollie's standing rule, 21 December 2026: Doodle never draws the
+same character twice in a scene unless the idea says so. It is in every scene,
+badge, change and pencil prompt, and in the planner, which also describes anyone
+it invents so that they do not borrow a saved face.
+
 **Models.** New defaults for images and text, with a short list of text models
 tried in turn when one is withdrawn, and a visible line when photos cannot be read.

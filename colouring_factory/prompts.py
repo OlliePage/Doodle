@@ -1465,10 +1465,13 @@ _STUDY_LIKENESS = (
     "tilt and spacing of the eyes and their lids, the thickness, height and "
     "angle of the eyebrows, the width and tip of the nose, the shape of the "
     "lips and the gap between nose and mouth, the teeth, the cheeks, the chin, "
-    "the ears, the lines of the skin at their real age, the hairline and how "
-    "the hair grows and falls. Draw all of it true to the photographs, neither "
-    "prettier, younger, rounder nor more even than it is. Their family must "
-    "know them at once."
+    "the ears, the lines of the skin at their real age, and the hairline. Study "
+    "the hair as closely: its real length all over, how thick or thin it grows, "
+    "where the scalp shows through, and whether it lies flat, waves or curls. "
+    "Cropped hair stays cropped and thin hair stays thin. Draw all of it true to "
+    "the photographs, neither prettier, younger, rounder nor more even than it "
+    "is. If a written description disagrees with the photographs, the "
+    "photographs are right. Their family must know them at once."
 )
 _STUDY_STYLE = (
     "Hand-drawn in graphite pencil with soft tonal shading that shows the form "

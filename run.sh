@@ -8,7 +8,7 @@ fi
 
 source .venv/bin/activate
 
-if ! python -c "import streamlit, openai, PIL, reportlab, fitz, pypdf" >/dev/null 2>&1; then
+if ! python -c "import streamlit, openai, PIL, reportlab, fitz, pypdf, sys; sys.platform != 'darwin' or __import__('Vision')" >/dev/null 2>&1; then
   python -m pip install --upgrade pip
   python -m pip install -r requirements.txt
 fi
