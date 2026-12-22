@@ -200,3 +200,34 @@ def test_a_photo_that_cannot_be_read_says_so_straight_away(monkeypatch) -> None:
     said = _said(at)
     assert said.count("description is blank") == 1
     assert said.count("No close-up") == 1
+
+
+def test_drawing_with_a_withdrawn_model_leads_to_the_model_choice(monkeypatch) -> None:
+    """The key works, so the screen that asks for a new one is no help."""
+
+    _listing(monkeypatch, image=None)
+
+    def gone(**kwargs):
+        raise GeneratorError("no longer offered", provider="OpenAI", code="model_gone")
+
+    monkeypatch.setattr(generators, "generate_with_provider", gone)
+    at = _home()
+    at.text_input(key="home_prompt").set_value("a rocket").run()
+    next(b for b in at.button if b.label == "Draw it").click().run()
+    assert not at.exception
+    assert at.session_state["screen"] == "home"
+    assert at.text_input(key="home_prompt").value == "a rocket"
+    shown = _said(at) + " ".join(str(m.value) for m in at.markdown)
+    assert "drawing model has been withdrawn" in shown
+    assert at.button(key="model_switch_gpt-image-7-new")
+
+
+def test_changing_provider_still_checks_the_new_one(monkeypatch) -> None:
+    _listing(monkeypatch, image=SOON)
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    save_settings({"image_provider": "google"})
+    at = _home()
+    assert "51 days" not in _said(at)
+    save_settings({"image_provider": "openai"})
+    at.run()
+    assert "51 days" in _said(at)

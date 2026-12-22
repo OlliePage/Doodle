@@ -680,8 +680,8 @@ def _render_model_notice() -> None:
     api_key, _source = _provider_key(provider_id)
     if not api_key:
         return
-    if st.session_state.models_checked != date.today():
-        st.session_state.models_checked = date.today()
+    if st.session_state.models_checked != (provider_id, date.today()):
+        st.session_state.models_checked = (provider_id, date.today())
         model_watch.refresh(provider_id, api_key)
 
     settings = load_settings()
@@ -5652,6 +5652,8 @@ _PICTURE_OR_CAST_CODES = frozenset(
         "too_many_references",
         "no_reference_support",
         "missing_picture",
+        # The homepage holds the model picker and the offer of newer ones.
+        "model_gone",
     }
 )
 
