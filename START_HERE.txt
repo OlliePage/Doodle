@@ -17,8 +17,8 @@ chmod +x run.command
 Windows
 Double-click run_windows.bat.
 
-Doodle opens on a deliberately simple page: type a picture idea into the search bar and press Return.
+Doodle opens on a deliberately simple page: type a picture idea into the box and press Draw it.
 
-No API key is required for the built-in demos or uploaded artwork. For AI generation, enter your OpenAI API key in the Settings sidebar after opening the studio.
+The built-in demos and your own uploaded artwork need no key. To have Doodle draw your ideas, you need a key from Google Gemini, OpenAI or Recraft. The first time you ask for a drawing, Doodle opens a screen that shows you where to get one and can remember it for you.
 
 Print PDFs at Actual size / 100% and disable Fit to page. See README.md for badge dimensions and printer calibration.

@@ -177,6 +177,10 @@ questions are already answered — and is hidden here outright rather than
 left to not be drawn, the same defensiveness the corner "Saved doodles (n)"
 link and the settings-row CSS elsewhere already show it.
 
+Working the scene out comes first, as `Working out what to draw…` on the same
+screen. When it could not be done, the picture is still drawn and the result
+screen says that nobody worked the scene out. It never stops a drawing.
+
 ## One idea, two readers
 
 "Who it is for" runs from a toddler's dozen large regions to a grown-up's
