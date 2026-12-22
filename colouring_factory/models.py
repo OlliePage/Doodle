@@ -21,7 +21,7 @@ class CalibrationProfile:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, value: dict[str, Any] | None) -> "CalibrationProfile":
+    def from_dict(cls, value: dict[str, Any] | None) -> CalibrationProfile:
         if not value:
             return cls()
         return cls(
@@ -30,6 +30,17 @@ class CalibrationProfile:
             x_offset_mm=float(value.get("x_offset_mm", 0.0)),
             y_offset_mm=float(value.get("y_offset_mm", 0.0)),
         )
+
+
+@dataclass(frozen=True)
+class DrawingOrder:
+    """How a picture is to be drawn, and on whose key."""
+
+    api_key: str
+    model: str
+    size: str
+    quality: str = "medium"
+    seed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -45,7 +56,7 @@ class ProcessingOptions:
 
 
 @dataclass(frozen=True)
-class FullPageConfig:
+class PageConfig:
     page_width_mm: float = 210.0
     page_height_mm: float = 297.0
     margin_mm: float = 12.0
@@ -72,16 +83,6 @@ class CircleSheetConfig:
     # "inscribe" keeps the whole picture inside the safe circle; "fill" is the
     # earlier behaviour, which scales to the bounding square and loses corners.
     fit_mode: str = "inscribe"
-
-
-@dataclass(frozen=True)
-class CustomPageConfig:
-    page_width_mm: float = 100.0
-    page_height_mm: float = 100.0
-    margin_mm: float = 5.0
-    caption: str = ""
-    caption_font_size_pt: float = 11.0
-    caption_area_mm: float = 16.0
 
 
 @dataclass(frozen=True)

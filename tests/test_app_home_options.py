@@ -14,15 +14,14 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from tests.homepage_shape import buttons_in_popovers
-
 from colouring_factory import generators, variations
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.storage import (
     load_settings,
     quick_drawing_options,
-    save_library_item,
+    record_doodle,
 )
+from tests.homepage_shape import buttons_in_popovers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 APP = str(PROJECT_ROOT / "app.py")
@@ -150,7 +149,7 @@ def test_the_homepage_stacks_nothing_below_the_button() -> None:
     boxes, which is the look this page exists to avoid.
     """
 
-    save_library_item(
+    record_doodle(
         processed_image=ARTWORK,
         raw_image=ARTWORK,
         title="Blue dinosaur",

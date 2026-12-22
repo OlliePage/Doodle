@@ -150,10 +150,6 @@ class TestTheHistogram:
         assert counts[8] == 1, "44 seconds belongs in the ninth"
         assert sum(counts) == 4
 
-    def test_the_chart_is_eighteen_buckets_of_five_seconds(self) -> None:
-        assert len(timings.histogram([])) == timings.BUCKET_COUNT
-        assert timings.BUCKET_COUNT * timings.BUCKET_SECONDS == timings.AXIS_SECONDS
-
     def test_a_drawing_slower_than_the_axis_falls_into_the_last_bucket(self) -> None:
         """Rather than off the end of the list, which would lose it silently."""
 

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol, Sequence
+from typing import Protocol
 
 import pymupdf
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape as sideways
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import landscape as sideways
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont

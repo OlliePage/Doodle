@@ -3,7 +3,7 @@
 Streamlit redraws nothing when the browser changes only the address's
 parameters, so a small invisible custom component (CCv2, `st.components.v2`)
 listens for the browser's `popstate` and reports the restored address to
-Python as a trigger value. `app.py` registers `LISTENER_JS` each run, and
+Python as a trigger value. `interface/navigation.py` registers `LISTENER_JS` each run, and
 `step_script` is the one-shot nudge the bar's own arrows give the browser.
 """
 

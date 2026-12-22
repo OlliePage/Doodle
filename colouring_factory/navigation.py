@@ -1,7 +1,7 @@
 """The trail behind Back, Forward and the browser's own history buttons.
 
 Pure logic, no Streamlit: kept testable as ordinary Python and driven by
-``app.py``. See the "Navigation" section of
+``interface/navigation.py``. See the "Navigation" section of
 ``docs/superpowers/specs/2026-09-12-history-favourites-navigation-design.md``
 for the model this encodes.
 """
@@ -18,7 +18,15 @@ DETOURS = frozenset({"generate", "connect"})
 
 # Screens a fresh page load or an unrecognised browser address may open.
 RESTORABLE = frozenset(
-    {"home", "result", "wordsearch_result", "history", "favourites", "characters", "studio"}
+    {
+        "home",
+        "result",
+        "wordsearch_result",
+        "history",
+        "favourites",
+        "characters",
+        "studio",
+    }
 )
 
 
@@ -39,7 +47,7 @@ class Trail:
     @classmethod
     def start(
         cls, screen: str, doodle: str = "", *, session: str, token: str = ""
-    ) -> "Trail":
+    ) -> Trail:
         return cls(
             stops=(Stop(token, screen, doodle),), position=0, session=session, issued=0
         )
@@ -56,26 +64,26 @@ class Trail:
     def can_go_forward(self) -> bool:
         return self.position < len(self.stops) - 1
 
-    def back(self) -> "Trail":
+    def back(self) -> Trail:
         if not self.can_go_back:
             raise ValueError("There is nowhere back to go.")
         return replace(self, position=self.position - 1)
 
-    def forward(self) -> "Trail":
+    def forward(self) -> Trail:
         if not self.can_go_forward:
             raise ValueError("There is nowhere forward to go.")
         return replace(self, position=self.position + 1)
 
-    def go(self, screen: str, doodle: str = "") -> "Trail":
+    def go(self, screen: str, doodle: str = "") -> Trail:
         # A move from mid-trail (after Back) drops everything ahead, the way a
         # browser drops forward history once you navigate somewhere new.
         token = f"{self.session}.{self.issued}"
-        stops = self.stops[: self.position + 1] + (Stop(token, screen, doodle),)
+        stops = (*self.stops[: self.position + 1], Stop(token, screen, doodle))
         return replace(
             self, stops=stops, position=len(stops) - 1, issued=self.issued + 1
         )
 
-    def replace_here(self, screen: str, doodle: str = "") -> "Trail":
+    def replace_here(self, screen: str, doodle: str = "") -> Trail:
         # A stop that can no longer be shown, its doodle deleted since, is
         # rewritten in place and keeps its token. The browser's history still
         # holds that step, and adding a new stop instead would drop every stop
@@ -85,7 +93,7 @@ class Trail:
         stops[self.position] = Stop(self.here.token, screen, doodle)
         return replace(self, stops=tuple(stops))
 
-    def arrive(self, params: Mapping[str, str]) -> "Trail":
+    def arrive(self, params: Mapping[str, str]) -> Trail:
         token = params.get("step", "")
         index = next(
             (i for i, stop in enumerate(self.stops) if stop.token == token), None

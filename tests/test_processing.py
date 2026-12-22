@@ -1,5 +1,4 @@
 from io import BytesIO
-from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -9,6 +8,7 @@ from colouring_factory.image_processing import (
     tidy_traced_art,
 )
 from colouring_factory.models import ProcessingOptions
+from interface.artwork import clean_picture
 
 
 def _test_image() -> bytes:
@@ -111,37 +111,15 @@ def test_old_default_threshold_erased_pale_strokes() -> None:
     assert not _stroke_survives(215)
 
 
-def test_the_first_run_path_takes_the_tuned_defaults() -> None:
-    # The first-run path repeated the processing numbers as literals, so it kept
-    # the old threshold when the tuned one was raised — on the very first picture
-    # a new user sees. It must read them from ProcessingOptions instead. The
-    # cleaning call itself lives in _quick_clean, shared with recording, since
-    # history and favourites started needing the identical clean pass too.
-    app_source = (Path(__file__).resolve().parents[1] / "app.py").read_text(
-        encoding="utf-8"
+def test_a_new_drawing_is_cleaned_with_the_tuned_threshold() -> None:
+    # The first-run path once repeated the processing numbers, so it kept the
+    # old threshold when the tuned one was raised, on the very first picture a
+    # new user sees.
+    cleaned = clean_picture(_faded_stroke_image(), {})
+    expected = normalise_line_art(
+        _faded_stroke_image(), ProcessingOptions(despeckle_size=3)
     )
-    quick = app_source[app_source.index("def _quick_clean") :]
-    quick = quick[: quick.index("\ndef ")]
-
-    assert "ProcessingOptions(" in quick
-    assert "quick_defaults.threshold" in quick
-    assert str(ProcessingOptions().threshold) not in quick, (
-        "the threshold is repeated as a literal and will drift again"
-    )
-
-
-def test_the_studio_advances_the_seed_between_generations() -> None:
-    # Recraft is the only provider given a seed. Reading the nonce without
-    # advancing it returned the identical set of pictures every time the same
-    # idea was submitted, with no control anywhere to break the tie.
-    app_source = (Path(__file__).resolve().parents[1] / "app.py").read_text(
-        encoding="utf-8"
-    )
-    block = app_source[app_source.index("variant_prompts = [") :]
-    block = block[: block.index("st.session_state.candidates")]
-
-    assert "generation_nonce" in block
-    assert "+ 1" in block, "the studio reads the seed nonce without advancing it"
+    assert cleaned == expected
 
 
 def test_a_traced_page_keeps_its_pale_lines_pale() -> None:

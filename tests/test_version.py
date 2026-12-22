@@ -72,8 +72,11 @@ def test_badge_renders_in_the_app() -> None:
     badge = next((body for body in bodies if "doodle-build" in body), None)
     assert badge is not None, "version badge missing from the rendered app"
     assert f"v{__version__}" in badge
-    assert "position: fixed" in badge
-    assert "user-select: all" in badge, "the badge must be selectable to be copyable"
-    assert "pointer-events: none" not in badge, (
+
+    style = "".join(block.value for block in app.markdown)
+    rule = re.search(r"\.doodle-build \{(.*?)\}", style, re.S)[1]
+    assert "position: fixed" in rule
+    assert "user-select: all" in rule, "the badge must be selectable to be copyable"
+    assert "pointer-events: none" not in rule, (
         "pointer-events: none puts the badge out of the mouse's reach"
     )

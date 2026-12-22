@@ -22,18 +22,10 @@ class ProviderSpec:
     text_model: str = ""
     # Tried in order once text_model has been withdrawn (see model_watch.py).
     text_backups: tuple[str, ...] = ()
-    supports_seed: bool = False
     # Kept per provider rather than branched on in the interface, where a
     # two-way if/else silently gave Gemini users Recraft's instructions.
     setup_hint: str = ""
     billing_button_label: str = "Open API pricing"
-    supports_edit: bool = False
-    # One scale, 1.0 meaning "stay as close to the original as possible".
-    # Recraft's strength runs backwards and OpenAI's input_fidelity is two
-    # words, so each adapter translates rather than storing raw values.
-    # gpt-image-2 ignores this because it always works at high fidelity, which
-    # is the end of the scale Doodle asks for anyway.
-    edit_closeness: float = 0.85
     # How many reference pictures the provider will look at in one request.
     # Zero means it cannot draw from a photograph at all, so the interface never
     # offers the control rather than offering one that fails. Recraft's
@@ -70,14 +62,12 @@ PROVIDERS: dict[str, ProviderSpec] = {
         # titles, scene ideas and photo descriptions all got worse unannounced.
         text_model="gpt-6.1-terra",
         text_backups=("gpt-6-luna",),
-        supports_seed=False,
         setup_hint=(
             "On the OpenAI page, create a new secret key, name it Doodle, and copy it "
             "while it is visible, then return here. ChatGPT and API billing are separate, "
             "so a ChatGPT subscription does not pay for this."
         ),
         billing_button_label="Open API billing",
-        supports_edit=True,
         # OpenAI documents sixteen input images for the GPT image models.
         max_reference_images=16,
         # Every model above was asked for these on 21 December 2026 and drew them.
@@ -108,14 +98,12 @@ PROVIDERS: dict[str, ProviderSpec] = {
         description="Has a free tier, so it is the cheapest way to start.",
         billing_note="A free allowance covers occasional use; heavier use needs billing enabled.",
         text_model="gemini-3.5-flash-lite",
-        supports_seed=False,
         setup_hint=(
             "On the Google AI Studio page, select Create API key, choose or create a "
             "project, then copy the key and return here. The free allowance needs no "
             "card."
         ),
         billing_button_label="Open usage and billing",
-        supports_edit=True,
         # Google documents four character references for its default image model.
         max_reference_images=4,
     ),
@@ -135,13 +123,11 @@ PROVIDERS: dict[str, ProviderSpec] = {
         description="Strong illustration control and useful deterministic seed support.",
         billing_note="Recraft requires a positive API-unit balance before it will issue a token.",
         text_model="",
-        supports_seed=True,
         setup_hint=(
             "Add API units in Recraft first, then open Profile → API, generate a token, "
             "copy it and return here. Recraft will not issue a token on a zero balance."
         ),
         billing_button_label="Open API pricing",
-        supports_edit=True,
     ),
 }
 
@@ -150,10 +136,6 @@ DEFAULT_PROVIDER = "openai"
 
 def get_provider(provider_id: str | None) -> ProviderSpec:
     return PROVIDERS.get(str(provider_id or "").lower(), PROVIDERS[DEFAULT_PROVIDER])
-
-
-def provider_labels() -> list[str]:
-    return [spec.label for spec in PROVIDERS.values()]
 
 
 def provider_id_from_label(label: str) -> str:

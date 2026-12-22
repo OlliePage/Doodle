@@ -15,10 +15,10 @@ from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import appearance, faces, generators, photo_check, variations
+from colouring_factory.appearance import InTheWay
 from colouring_factory.characters import (
     list_characters,
     load_character_faces,
-    load_character_image,
     load_character_photos,
     load_character_sheets,
     note_photo_check,
@@ -26,9 +26,8 @@ from colouring_factory.characters import (
     update_character,
     update_character_portrait,
 )
-from colouring_factory.appearance import InTheWay
+from colouring_factory.errors import GeneratorError
 from colouring_factory.faces import Face
-from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.photo_check import GREAT, NO_HELP, PhotoCheck
 from colouring_factory.prompts import PENCIL_STYLE
@@ -77,7 +76,9 @@ def _connected(monkeypatch) -> None:
     for variable in ("GEMINI_API_KEY", "RECRAFT_API_TOKEN"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(appearance, "describe_appearance", lambda *a, **k: "Brown eyes.")
+    monkeypatch.setattr(
+        appearance, "describe_appearance", lambda *a, **k: "Brown eyes."
+    )
     monkeypatch.setattr(
         appearance, "locate_faces", lambda photos, **k: pytest.fail("asked a model")
     )
@@ -294,7 +295,11 @@ def _draw_scene(cast: list[str], **state) -> AppTest:
 def test_a_scene_is_drawn_from_the_sheets_not_the_portrait(calls) -> None:
     aria_id = _saved_aria(sheets=SHEETS, faces=(_picture(50),))
     ted_id = save_character(
-        photo=PHOTOS["good.png"], portrait=_picture(30), name="Ted", kind="toy", marks=""
+        photo=PHOTOS["good.png"],
+        portrait=_picture(30),
+        name="Ted",
+        kind="toy",
+        marks="",
     )
 
     at = _draw_scene([aria_id, ted_id])
@@ -389,7 +394,10 @@ def test_a_change_keeps_the_faces_and_the_pencil(calls) -> None:
 
     assert not at.exception
     change = calls[1]
-    assert change["image_bytes"] == at.session_state["doodle_versions"][0].artwork.image_bytes
+    assert (
+        change["image_bytes"]
+        == at.session_state["doodle_versions"][0].artwork.image_bytes
+    )
     assert change["reference_images"] == (*SHEETS, _picture(50))
     assert "Change this pencil drawing" in change["prompt"]
     assert _greys(at.session_state["quick_processed"]) > 20
@@ -466,7 +474,9 @@ def _all_words(at: AppTest) -> str:
 
 def test_sunglasses_are_named_and_the_photo_left_out(monkeypatch) -> None:
     monkeypatch.setattr(
-        appearance, "whats_in_the_way", lambda *a, **k: [InTheWay("mostly", "sunglasses")]
+        appearance,
+        "whats_in_the_way",
+        lambda *a, **k: [InTheWay("mostly", "sunglasses")],
     )
     at = _upload(_open("characters"), "good.png")
 

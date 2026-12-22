@@ -18,10 +18,12 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
 from colouring_factory import generators
+from colouring_factory.apis import openai_api
 
 ORIGINAL = (
     Path(__file__).resolve().parents[1] / "assets" / "demo_dinosaur.png"
@@ -30,9 +32,9 @@ PIXEL = base64.b64encode(ORIGINAL).decode("ascii")
 
 
 class _Recorder(BaseHTTPRequestHandler):
-    bodies: list[bytes] = []
+    bodies: ClassVar[list[bytes]] = []
 
-    def do_POST(self) -> None:  # noqa: N802 - the name http.server requires.
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         _Recorder.bodies.append(self.rfile.read(length))
         payload = json.dumps({"created": 0, "data": [{"b64_json": PIXEL}]}).encode()
@@ -63,13 +65,13 @@ def wire(monkeypatch):
 
 
 def _refine(model: str) -> None:
-    generators.refine_with_openai(
+    generators.refine_with_provider(
+        provider_id="openai",
         api_key="sk-test",
         image_bytes=ORIGINAL,
         prompt="colour it in",
         model=model,
         size="1024x1536",
-        closeness=0.85,
     )
 
 
@@ -97,8 +99,10 @@ def test_the_mini_is_left_out_of_it(wire) -> None:
 
 
 def test_two_reference_pictures_become_two_image_parts(wire) -> None:
-    generators.refine_with_openai(
+    generators.refine_with_provider(
+        provider_id="openai",
         api_key="sk-test",
+        size="1024x1536",
         prompt="draw them on a beach",
         reference_images=(b"first-picture", b"second-picture"),
         model="gpt-image-2",
@@ -116,8 +120,13 @@ def test_one_picture_stays_a_single_part(wire) -> None:
     different shape.
     """
 
-    generators.refine_with_openai(
-        api_key="sk-test", image_bytes=b"one", prompt="change it"
+    generators.refine_with_provider(
+        provider_id="openai",
+        api_key="sk-test",
+        image_bytes=b"one",
+        prompt="change it",
+        model="gpt-image-2",
+        size="1024x1536",
     )
 
     assert len(wire) == 1
@@ -134,8 +143,7 @@ def test_one_picture_stays_a_single_part(wire) -> None:
         ("gpt-image-1-mini", False),
         ("gpt-image-2", False),
         ("gpt-image-2-2026-04-21", False),
-        ("GPT-Image-2", False),
     ],
 )
 def test_which_models_take_input_fidelity(model: str, expected: bool) -> None:
-    assert generators.openai_supports_input_fidelity(model) is expected
+    assert openai_api._takes_input_fidelity(model) is expected

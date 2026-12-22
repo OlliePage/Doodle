@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from colouring_factory import generators, wordsearch_words
+from colouring_factory import generators
+from colouring_factory.apis import openai_api
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.storage import list_library_items, load_settings, save_settings
 
@@ -33,7 +34,7 @@ def isolated(monkeypatch, tmp_path):
     def offline(model, api_key, instruction):
         raise RuntimeError("offline")
 
-    monkeypatch.setattr(wordsearch_words, "_openai_text", offline)
+    monkeypatch.setattr(openai_api, "write", offline)
 
 
 @pytest.fixture
@@ -79,9 +80,9 @@ def test_switching_mode_changes_the_button_and_hides_the_drawing_items() -> None
     labels = [b.label for b in at.button]
     assert "Make the word search" in labels
     assert "Draw it" not in labels
-    assert "A topic, or your own words: cat, dog, hen" == (
+    assert (
         at.text_input(key="home_prompt").placeholder
-    )
+    ) == "A topic, or your own words: cat, dog, hen"
     # The drawing items are gone, the difficulty is there, and the model stays.
     assert "How many to draw" not in [s.label for s in at.segmented_control]
     assert "Drawing style" not in [str(c.value) for c in at.caption]
@@ -123,7 +124,7 @@ def test_a_topic_is_turned_into_words_by_the_text_model(monkeypatch, drawn) -> N
             return '["cat = cat", "dog = dog", "hen = hen", "cow = cow", "pig = pig"]'
         return '["cat", "dog", "hen", "cow", "pig", "fox"]'
 
-    monkeypatch.setattr(wordsearch_words, "_openai_text", fake_text)
+    monkeypatch.setattr(openai_api, "write", fake_text)
     at = _make(_word_search_home(), "farm animals")
 
     assert not at.exception
@@ -143,7 +144,7 @@ def test_a_topic_nobody_has_words_for_is_explained_on_the_homepage(
     def broken(model, api_key, instruction):
         raise RuntimeError("offline")
 
-    monkeypatch.setattr(wordsearch_words, "_openai_text", broken)
+    monkeypatch.setattr(openai_api, "write", broken)
     at = _make(_word_search_home(), "zzqxv")
 
     assert at.session_state["screen"] == "home"
@@ -329,7 +330,7 @@ def test_a_model_title_that_is_too_long_is_not_used(monkeypatch, drawn) -> None:
     def chatty(model, api_key, instruction):
         return "A Wonderful Woodland Adventure With Lots Of Friends"
 
-    monkeypatch.setattr(wordsearch_words, "_openai_text", chatty)
+    monkeypatch.setattr(openai_api, "write", chatty)
     at = _make(_word_search_home(), "cat, dog, hen")
 
     assert at.session_state["ws_sheet"]["title"] == "Find these words"
@@ -453,7 +454,7 @@ def _text_model(monkeypatch, meanings: dict[str, str]) -> list[str]:
         pairs = ", ".join(f'"{w} = {m}"' for w, m in meanings.items())
         return f"[{pairs}]"
 
-    monkeypatch.setattr(wordsearch_words, "_openai_text", answer)
+    monkeypatch.setattr(openai_api, "write", answer)
     return asked
 
 
@@ -541,7 +542,7 @@ def test_an_older_sheet_put_right_leaves_no_old_page_behind(monkeypatch, drawn) 
 def test_an_older_page_stands_until_every_new_picture_is_drawn(
     monkeypatch, drawn
 ) -> None:
-    from colouring_factory.generators import GeneratorError
+    from colouring_factory.errors import GeneratorError
     from colouring_factory.storage import load_doodle
 
     at = _make(_word_search_home(), "mummy, daddy, baby")

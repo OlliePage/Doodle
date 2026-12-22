@@ -1,0 +1,232 @@
+[data-testid="stHeader"],
+[data-testid="stToolbar"],
+[data-testid="collapsedControl"],
+[data-testid="stSidebar"] {display: none !important;}
+[data-testid="stAppViewContainer"],
+[data-testid="stApp"] {background: #fff;}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  max-width: 860px !important;
+  min-height: 100dvh;
+  padding: clamp(3rem, 9vh, 6.5rem) 1.35rem clamp(5rem, 13vh, 8rem) !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: visible !important;
+}
+div[data-testid="stTextInput"] {
+  width: min(100%, 730px);
+  margin: 0 auto;
+}
+div[data-testid="stTextInput"] > div > div {
+  min-height: 64px;
+  border-radius: 999px !important;
+  border: 1px solid #dfe1e5 !important;
+  background: #fff !important;
+  box-shadow: 0 1px 6px rgba(32, 33, 36, .20);
+  transition: box-shadow .16s ease, border-color .16s ease;
+  overflow: hidden;
+}
+div[data-testid="stTextInput"] > div > div:hover,
+div[data-testid="stTextInput"] > div > div:focus-within {
+  border-color: transparent !important;
+  box-shadow: 0 2px 10px rgba(32, 33, 36, .24);
+}
+div[data-testid="stTextInput"] input {
+  height: 62px;
+  padding: 0 1.7rem !important;
+  border-radius: 999px;
+  font-size: 1.08rem;
+  color: #202124;
+  caret-color: var(--doodle-primary);
+}
+div[data-testid="stTextInput"] input::placeholder {color: #858a91; opacity: 1;}
+/* Streamlit right-aligns its "Press Enter to apply" hint and clear
+   button inside the input, where this 62px pill leaves no room, so
+   they overlap each other and the rounded edge. Hidden here; the
+   Draw it button below the bar cannot collide with anything. */
+div[data-testid="stTextInput"] [data-testid="InputInstructions"],
+div[data-testid="stTextInput"] button {display: none !important;}
+
+/* A picture dragged onto the page. The form is the positioning
+   context, the thumbnail and its remove control are lifted out of
+   the flow onto the two ends of the pill, and the input's left
+   padding grows to make room. Nothing moves when there is no
+   picture, because none of this renders. */
+div[data-testid="stForm"] {position: relative;}
+/* Both of these are centred against the pill, not against the form.
+   The pill starts 16px below the form's top edge, so a fixed top
+   measured from the form left the thumbnail 16px high and the cross
+   12px high — visible as soon as a real photograph was dropped, and
+   invisible to a check that only measured left and right. Giving
+   each wrapper the pill's own height and centring inside it keeps
+   them true whatever the wrapped control turns out to measure. */
+.st-key-doodle-home-thumb {
+  position: absolute;
+  /* 16px down to the pill's top edge, then half the difference
+     between the pill's 64px and this 34px thumbnail. Streamlit
+     wraps an image in five nested containers that each shrink to
+     its height, so flex centring on this wrapper never reaches it
+     and the offset has to be stated. */
+  top: 31px;
+  left: max(1rem, calc(50% - 365px + 1rem));
+  z-index: 3;
+  width: 34px;
+}
+.st-key-doodle-home-thumb [data-testid="stImage"] img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid #dfe1e5;
+}
+div[data-testid="stForm"]:has(.st-key-doodle-home-thumb)
+  div[data-testid="stTextInput"] input {
+  padding-left: 3.9rem !important;
+  padding-right: 3.4rem !important;
+}
+/* The well itself is plumbing the parent never sees. Hidden here,
+   on the homepage's own stylesheet rather than the global one, so
+   the characters screen and Doodle Studio can share the selector
+   the drop script looks for while keeping their visible uploaders. */
+.st-key-doodle-drop-well {display: none !important;}
+/* The remove control, lifted onto the pill's right end. Keyed
+   rather than picked out by position: Streamlit wraps each element
+   in its own container, so the two submit buttons in this form are
+   not siblings and nth-of-type never matches either of them. */
+.st-key-doodle-home-clear {
+  position: absolute;
+  /* 16px to the pill's top, then half of 64px minus this button's
+     own 48px. */
+  top: 24px;
+  right: max(1rem, calc(50% - 365px + 1rem));
+  z-index: 3;
+  width: auto;
+  margin: 0;
+}
+.st-key-doodle-home-clear div[data-testid="stFormSubmitButton"] {
+  width: auto;
+  margin: 0;
+}
+.st-key-doodle-home-clear button {
+  width: 40px !important;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #5f6368 !important;
+}
+.st-key-doodle-home-clear button:hover {
+  background: #f1f3f4 !important;
+  color: #202124 !important;
+}
+/* The label stays in the accessibility tree and out of the picture:
+   a cross with a word beside it will not fit inside the pill, and a
+   bare glyph with no name is unreadable to a screen reader. Streamlit
+   renders the words into their own stMarkdownContainer beside the
+   icon span, so that container alone takes the visually-hidden
+   treatment. Read off the live DOM rather than guessed: hiding an
+   ancestor takes the cross with it, and collapsing the type reflows
+   the words one letter per line down the side of the page. */
+.st-key-doodle-home-clear button [data-testid="stMarkdownContainer"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.st-key-doodle-home-clear button [data-testid="stIconMaterial"] {
+  font-size: 20px !important;
+}
+
+div[data-testid="stFormSubmitButton"] {
+  width: min(100%, 730px);
+  margin: .95rem auto 0;
+}
+div[data-testid="stFormSubmitButton"] button {
+  border-radius: 999px;
+  min-height: 48px;
+  font-size: 1rem;
+}
+.st-key-doodle-home-mode {align-items: center; margin-bottom: .9rem;}
+/* The route to saved doodles leaves the centre column entirely and
+   takes the corner, the way a homepage keeps its account and inbox
+   links out of the way of the search bar. Fixed, so it stays put
+   while the column below it is vertically centred. */
+.st-key-doodle-home-corner {
+  position: fixed;
+  top: .7rem;
+  right: 1.3rem;
+  z-index: 20;
+}
+/* Back and Forward take the opposite corner, out of the search
+   bar's way for the same reason, and fade when there is nowhere to
+   go rather than disappearing, so the pair never jumps about. */
+.st-key-doodle-nav-home {
+  position: fixed;
+  top: .7rem;
+  left: 1.3rem;
+  z-index: 20;
+}
+.st-key-doodle-nav-home button:disabled {
+  opacity: .4;
+}
+/* The settings read as one line of small grey text under the button.
+   Each value opens its choices in a floating panel, so nothing on
+   this page is a form and nothing reflows when it is opened. */
+.st-key-doodle-home-settings {
+  margin-top: .85rem;
+}
+/* Streamlit truncates a button's label with an ellipsis, which on a
+   one-word setting leaves "toddler bo…" and defeats the point of a
+   line that is supposed to be readable at a glance. The wrappers
+   are sized from the truncated label, so they have to be widened
+   along with it. */
+.st-key-doodle-home-settings [data-testid="stLayoutWrapper"],
+.st-key-doodle-home-settings [data-testid="stPopover"],
+.st-key-doodle-home-settings [data-testid="stPopoverButton"],
+.st-key-doodle-home-settings [data-testid="stPopoverButton"] > div,
+.st-key-doodle-home-settings [data-testid="stPopoverButton"] > div > div {
+  width: max-content !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+}
+.st-key-doodle-home-settings [data-testid="stPopoverButton"] p {
+  overflow: visible;
+  text-overflow: clip;
+  max-width: none;
+  white-space: nowrap;
+  margin: 0;
+}
+.st-key-doodle-home-corner button,
+.st-key-doodle-nav-home button,
+.st-key-doodle-home-settings button {
+  color: #5f6368 !important;
+  font-size: .92rem;
+  font-weight: 400;
+  border-radius: 999px;
+  padding: .25rem .7rem;
+  min-height: 0;
+}
+.st-key-doodle-home-corner button:hover,
+.st-key-doodle-nav-home button:hover,
+.st-key-doodle-home-settings button:hover {
+  background: #f4f5f7 !important;
+  color: #202124 !important;
+}
+@media (max-width: 640px) {
+  .block-container, [data-testid="stMainBlockContainer"] {
+    padding: max(2.5rem, env(safe-area-inset-top)) 1rem max(4rem, env(safe-area-inset-bottom)) !important;
+  }
+  .doodle-logo--hero {font-size: clamp(4.1rem, 22vw, 6rem); margin-bottom: 1.9rem;}
+  div[data-testid="stTextInput"] > div > div {min-height: 58px;}
+  /* The pill loses 6px on a narrow screen, so both things centred
+     against it come up 3px. */
+  .st-key-doodle-home-thumb {top: 28px;}
+  .st-key-doodle-home-clear {top: 21px;}
+  div[data-testid="stTextInput"] input {height: 56px; font-size: 1rem; padding: 0 1.3rem !important;}
+}

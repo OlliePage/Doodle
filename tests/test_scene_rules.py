@@ -4,20 +4,19 @@ from __future__ import annotations
 
 import pytest
 
-from colouring_factory import variations
+from colouring_factory.apis import openai_api
 from colouring_factory.prompts import (
     DEFAULT_STYLE,
-    EVERYONE_ELSE_RULE,
-    ONE_OF_EACH_RULE,
-    PENCIL_FINISH,
     PENCIL_STYLE,
-    VISUAL_RULES,
     build_angle_sheet_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
     build_refinement_prompt,
     build_traced_page_prompt,
 )
+from colouring_factory.prompts.rules import EVERYONE_ELSE_RULE, ONE_OF_EACH_RULE
+from colouring_factory.prompts.scenes import PENCIL_FINISH
+from colouring_factory.prompts.styles import VISUAL_RULES
 from colouring_factory.storage import quick_drawing_options
 from colouring_factory.variations import stage_scenes  # the real one
 
@@ -50,7 +49,7 @@ def test_the_planner_is_told_what_the_cast_look_like_so_friends_differ(
         asked.append(instruction)
         return '[{"layout": "Aria sits on its back.", "faces": "Aria: laughing."}]'
 
-    monkeypatch.setattr(variations, "_openai_text", reply)
+    monkeypatch.setattr(openai_api, "write", reply)
     stage_scenes(
         ["riding a dinosaur with two friends"],
         ["Aria", "Ted"],
@@ -111,7 +110,7 @@ def test_sheets_and_portraits_are_counted_in_the_order_they_are_attached() -> No
 
 
 def test_somebody_with_a_sheet_is_drawn_from_it_and_not_from_the_words() -> None:
-    """"Big dark brown eyes" was written for colouring and asks for a cartoon."""
+    """ "Big dark brown eyes" was written for colouring and asks for a cartoon."""
 
     with_sheet = build_character_scene_prompt("at the beach", [ARIA], sheets=[1])
     without = build_character_scene_prompt("at the beach", [ARIA])

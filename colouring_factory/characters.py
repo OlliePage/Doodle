@@ -5,10 +5,10 @@ import shutil
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from PIL import Image, UnidentifiedImageError
 
@@ -18,7 +18,7 @@ from .storage import data_root
 # patches and its odd button; a character (an existing design, such as a
 # cartoon) gets told to keep its own particular design rather than a generic
 # version of the idea of it. See TOY_LIKENESS_RULE and NAMED_CHARACTER_RULE
-# in prompts.py.
+# in prompts/rules.py.
 CHARACTER_KINDS = ("person", "toy", "character")
 
 
@@ -104,7 +104,7 @@ def compose_brief(
     return " ".join([_sentence(part) for part in parts[:-1]] + parts[-1:])
 
 
-def character_brief(character: "Character") -> str:
+def character_brief(character: Character) -> str:
     return compose_brief(
         character.name,
         character.marks,
@@ -164,9 +164,7 @@ _FACE_NAMES = tuple(
 def load_character_faces(character_id: str) -> tuple[bytes, ...]:
     folder = _folder_for(character_id)
     return tuple(
-        (folder / name).read_bytes()
-        for name in _FACE_NAMES
-        if (folder / name).exists()
+        (folder / name).read_bytes() for name in _FACE_NAMES if (folder / name).exists()
     )
 
 
@@ -250,9 +248,7 @@ def save_character(
 
     # Microseconds, not seconds: three characters added in one second still sort.
     character_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        + "-"
-        + uuid.uuid4().hex[:8]
+        datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     )
     root = characters_root()
     staging = root / f"{_STAGING_PREFIX}{character_id}"
@@ -277,7 +273,7 @@ def save_character(
                     "usually": usually.strip(),
                     "never": never.strip(),
                     "other": other.strip(),
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "created_at": datetime.now(UTC).isoformat(),
                 },
                 indent=2,
             ),
@@ -429,7 +425,7 @@ def _mtime_ns(path: Path) -> int:
 def characters_signature() -> tuple[tuple[str, int, int], ...]:
     """A cheap fingerprint of the whole store's current state.
 
-    app.py reruns whichever screen lists or thumbnails characters on every
+    Streamlit reruns whichever screen lists or thumbnails characters on every
     interaction anywhere on it — Streamlit's own model, not a bug in this
     feature — so caching those reads (a full JSON parse and, for a
     thumbnail, a full PNG decode, per character) needs a way to know when to
@@ -549,9 +545,23 @@ def delete_character(character_id: str) -> None:
         shutil.rmtree(folder)
 
 
+class CastMember(NamedTuple):
+    """Somebody in a scene, as the drawing instructions need them."""
+
+    id: str
+    name: str
+    kind: str
+    brief: str
+    appearance: str
+
+    @property
+    def introduction(self) -> tuple[str, str, str, str]:
+        return self.name, self.kind, self.brief, self.appearance
+
+
 def resolve_cast(
     character_ids: Sequence[str], characters: Sequence[Character]
-) -> list[tuple[str, str, str, str, str]]:
+) -> list[CastMember]:
     """Character ids resolved against who is actually still saved.
 
     Read-through, the same discipline quick_drawing_options applies to the
@@ -563,12 +573,12 @@ def resolve_cast(
 
     by_id = {character.id: character for character in characters}
     return [
-        (
-            character.id,
-            character.name,
-            character.kind,
-            character_brief(character),
-            character.appearance,
+        CastMember(
+            id=character.id,
+            name=character.name,
+            kind=character.kind,
+            brief=character_brief(character),
+            appearance=character.appearance,
         )
         for character_id in character_ids
         if (character := by_id.get(character_id)) is not None

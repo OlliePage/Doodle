@@ -36,18 +36,7 @@ def append(
     if not 0 <= parent < len(chain):
         raise ValueError(f"No version {parent} to refine from.")
 
-    return chain + (Version(artwork=artwork, instruction=instruction, parent=parent),)
-
-
-def ancestry(chain: tuple[Version, ...], index: int) -> tuple[int, ...]:
-    """Indices from the original down to `index`, in order."""
-
-    if not 0 <= index < len(chain):
-        raise ValueError(f"No version {index}.")
-
-    line: list[int] = []
-    cursor: int | None = index
-    while cursor is not None:
-        line.append(cursor)
-        cursor = chain[cursor].parent
-    return tuple(reversed(line))
+    return (
+        *chain,
+        Version(artwork=artwork, instruction=instruction, parent=parent),
+    )

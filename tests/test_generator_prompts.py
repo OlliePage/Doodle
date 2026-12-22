@@ -3,6 +3,7 @@ import json
 from io import BytesIO
 
 from colouring_factory import generators
+from colouring_factory.apis import web
 from colouring_factory.generators import generate_with_provider
 
 PIXEL = base64.b64encode(b"fake-png-bytes").decode("ascii")
@@ -29,7 +30,7 @@ def test_each_prompt_is_sent_exactly_as_given(monkeypatch) -> None:
         }
         return _FakeResponse(json.dumps(payload).encode("utf-8"))
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
     artworks = generate_with_provider(
         provider_id="google",

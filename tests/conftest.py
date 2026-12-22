@@ -25,7 +25,7 @@ def _no_real_model_check(monkeypatch: pytest.MonkeyPatch) -> None:
     # The homepage asks OpenAI for its models' end dates once a day, and tests
     # open the homepage with fake keys.
     from colouring_factory import model_watch
-    from colouring_factory.generators import GeneratorError
+    from colouring_factory.errors import GeneratorError
 
     def offline(api_key, *, timeout):
         raise GeneratorError("offline", code="network")

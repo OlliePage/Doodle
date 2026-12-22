@@ -1,21 +1,23 @@
 import pytest
 
 from colouring_factory.prompts import (
-    BADGE_CORNERS_RULE,
-    CAST_FOREGROUND_RULE,
     DETAIL_LEVELS,
-    DROPPED_PICTURE_RULE,
     PORTRAIT_EXPRESSIONS,
-    POSE_FREEDOM_RULE,
-    FACE_DETAIL_EXEMPTION,
-    GENERIC_FACE_REFUSAL,
-    NAMED_CHARACTER_RULE,
-    TOLD_APART_RULE,
-    TOY_LIKENESS_RULE,
     build_caricature_prompt,
     build_character_portrait_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
+)
+from colouring_factory.prompts.rules import (
+    BADGE_CORNERS_RULE,
+    CAST_FOREGROUND_RULE,
+    DROPPED_PICTURE_RULE,
+    FACE_DETAIL_EXEMPTION,
+    GENERIC_FACE_REFUSAL,
+    NAMED_CHARACTER_RULE,
+    POSE_FREEDOM_RULE,
+    TOLD_APART_RULE,
+    TOY_LIKENESS_RULE,
 )
 
 
@@ -455,12 +457,12 @@ def test_the_face_exemption_still_covers_only_the_head() -> None:
 # A dropped picture is a character nobody saved: it supplies identity, the
 # typed words supply the scene. These tests pin the two things that make that
 # work — the model being told what the picture actually is, and the picture
-# being introduced in the same position app.py attaches it.
+# being introduced in the same position plan_drawing attaches it.
 
 
 def test_a_dropped_picture_is_introduced_last() -> None:
     """The ordinal words are the only thing binding a picture to what it
-    shows, so the order here and the order app.py attaches the bytes in have
+    shows, so the order here and the order plan_drawing attaches the bytes in have
     to agree. The cast's portraits go first, the dropped picture after them."""
 
     prompt = build_character_scene_prompt(
@@ -639,6 +641,8 @@ def test_the_pose_rule_still_refuses_the_nodding_doll() -> None:
     assert "doll rather" in POSE_FREEDOM_RULE
     prompt = build_character_scene_prompt("having a picnic", [], dropped_appearance="")
     assert POSE_FREEDOM_RULE in prompt
+
+
 def test_a_portrait_with_a_close_up_takes_the_face_from_it() -> None:
     """The close-up is attached first. Without saying so, the model could
     treat it as a second person, or draw only a floating head."""
@@ -664,6 +668,7 @@ def test_a_close_up_from_every_photo_is_described_as_one_face() -> None:
     assert "The first 3 attached pictures are close-ups of Aria's face" in prompt
     assert "each cut from one of the 3 photographs after them" in prompt
     assert "take their hair, build and colouring from the 3 photographs" in prompt
+
 
 def test_the_portrait_asks_for_the_expression_it_is_given() -> None:
     """Ollie, 2 December 2026: Aria smiles, and none of her three portraits
@@ -709,6 +714,8 @@ def test_the_expression_is_its_own_instruction_and_allowed_to_be_bold() -> None:
     )
     assert PORTRAIT_EXPRESSIONS[2][1] in expression_line
     assert "even if they never pull this face in the photographs" in expression_line
+
+
 def test_the_portrait_does_not_copy_the_clothes_it_is_told_about() -> None:
     """All of Aria's portraits wore the fruit-print dress her description
     mentioned, although the direction asked for plain clothes."""
@@ -718,6 +725,8 @@ def test_the_portrait_does_not_copy_the_clothes_it_is_told_about() -> None:
     )
 
     assert "do not copy their pattern or print" in prompt
+
+
 def test_a_scene_asks_for_a_likeness_and_names_whose_close_ups_follow() -> None:
     """Ollie, 2 December 2026: the scene's "friendly cartoon" turned Aria into
     a stock storybook child. The caricature keeps it."""

@@ -157,7 +157,18 @@ def test_the_answer_list_wraps_inside_the_frame() -> None:
     from colouring_factory.wordsearch_pdf import TEXT_BOLD, _content_box, answer_lines
 
     # Ollie's sheet: ten Christmas words ran off both sides on one line.
-    words = "SANTA ANGEL TREE STAR BELL GIFT SNOW SLED TOYS BOW".split()
+    words = [
+        "SANTA",
+        "ANGEL",
+        "TREE",
+        "STAR",
+        "BELL",
+        "GIFT",
+        "SNOW",
+        "SLED",
+        "TOYS",
+        "BOW",
+    ]
     left, _bottom, right, _top = _content_box()
     lines = answer_lines(words, right - left)
 
@@ -166,8 +177,19 @@ def test_the_answer_list_wraps_inside_the_frame() -> None:
     assert " ".join(lines).replace("·", " ").split() == words
 
 
-CHRISTMAS = "santa tree snow bell gift star elf candy sleigh wreath".split()
-LONG = "caterpillar strawberry helicopter watermelon dragonfly".split()
+CHRISTMAS = [
+    "santa",
+    "tree",
+    "snow",
+    "bell",
+    "gift",
+    "star",
+    "elf",
+    "candy",
+    "sleigh",
+    "wreath",
+]
+LONG = ["caterpillar", "strawberry", "helicopter", "watermelon", "dragonfly"]
 
 
 def _real_puzzle(size: int, words: list[str]):
@@ -201,7 +223,7 @@ def test_a_landscape_sheet_is_wider_than_tall_and_still_whole() -> None:
     pdf = create_wordsearch_pdf(
         puzzle,
         title="Merry Christmas Word Hunt",
-        clues={w: DINO for w in CHRISTMAS},
+        clues=dict.fromkeys(CHRISTMAS, DINO),
         show_pictures=True,
         landscape=True,
     )
@@ -238,7 +260,7 @@ def test_landscape_letters_are_no_smaller_than_upright_ones_on_her_grid() -> Non
     # Her usual sheet: a 10 x 10 grid and ten words with pictures. Turning the
     # page must not cost her any letter size.
     puzzle = _real_puzzle(10, CHRISTMAS)
-    clues = {w: DINO for w in CHRISTMAS}
+    clues = dict.fromkeys(CHRISTMAS, DINO)
     upright, sideways = (
         create_wordsearch_pdf(
             puzzle, title="T", clues=clues, show_pictures=True, landscape=landscape
@@ -264,7 +286,7 @@ def test_nothing_on_a_landscape_sheet_overlaps_or_leaves_the_frame() -> None:
             pdf = create_wordsearch_pdf(
                 puzzle,
                 title="Teddy bears naomi aria daddy mummy families",
-                clues={w: DINO for w in words},
+                clues=dict.fromkeys(words, DINO),
                 show_pictures=show_pictures,
                 landscape=True,
             )
@@ -329,7 +351,7 @@ def test_one_long_word_does_not_shrink_every_picture_beside_the_grid() -> None:
     pdf = create_wordsearch_pdf(
         puzzle,
         title="T",
-        clues={w: DINO for w in words},
+        clues=dict.fromkeys(words, DINO),
         show_pictures=True,
         landscape=True,
     )
@@ -355,7 +377,7 @@ def test_a_very_long_list_drops_the_pictures_rather_than_piling_up() -> None:
     pdf = create_wordsearch_pdf(
         puzzle,
         title="T",
-        clues={w: DINO for w in words},
+        clues=dict.fromkeys(words, DINO),
         show_pictures=True,
         landscape=True,
     )
@@ -372,7 +394,7 @@ def test_long_words_do_not_run_into_each_other_on_an_upright_sheet() -> None:
     pdf = create_wordsearch_pdf(
         _real_puzzle(14, words),
         title="T",
-        clues={w: DINO for w in words},
+        clues=dict.fromkeys(words, DINO),
         show_pictures=True,
     )
 

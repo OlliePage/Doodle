@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +22,6 @@ from .storage import data_root
 
 BUCKET_SECONDS = 5
 BUCKET_COUNT = 18
-AXIS_SECONDS = BUCKET_SECONDS * BUCKET_COUNT
-
 # A page of a real person is drawn in pencil and then traced: two drawings one
 # after the other, so its chart runs to twice as long.
 TRACED_BUCKET_SECONDS = 2 * BUCKET_SECONDS
@@ -106,7 +104,7 @@ def record_timing(*, seconds: float, settings_key: str) -> None:
     records = load_timings()
     records.append(
         {
-            "at": datetime.now(timezone.utc).isoformat(),
+            "at": datetime.now(UTC).isoformat(),
             "seconds": round(float(seconds), 1),
             "key": settings_key,
         }

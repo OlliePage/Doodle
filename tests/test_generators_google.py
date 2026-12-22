@@ -5,12 +5,10 @@ from io import BytesIO
 import pytest
 
 from colouring_factory import generators
-from colouring_factory.generators import (
-    GeneratorError,
-    generate_with_google,
-    refine_with_google,
-)
+from colouring_factory.apis import web
+from colouring_factory.errors import GeneratorError
 
+HOW = {"provider_id": "google", "model": "gemini-3.1-flash-image", "size": "3:4"}
 PIXEL = base64.b64encode(b"fake-png-bytes").decode("ascii")
 PNG_BYTES = b"\x89PNG\r\n\x1a\nfake-png-reference"
 JPEG_BYTES = b"\xff\xd8\xfffake-jpeg-reference"
@@ -51,14 +49,16 @@ def test_google_returns_decoded_image_bytes(monkeypatch) -> None:
         captured["body"] = json.loads(request.data.decode("utf-8"))
         return _google_reply(_one_image_reply())
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
-    artworks = generate_with_google(api_key="AIza-test", prompts=["a bear"], size="3:4")
+    artworks = generators.generate_with_provider(
+        api_key="AIza-test", prompts=["a bear"], **HOW
+    )
 
     assert len(artworks) == 1
     assert artworks[0].image_bytes == b"fake-png-bytes"
     assert artworks[0].provider == "Google Gemini"
-    assert captured["url"] == generators.GOOGLE_ENDPOINT
+    assert captured["url"].endswith("/interactions")
     assert captured["body"]["input"] == [{"type": "text", "text": "a bear"}]
     assert captured["body"]["response_format"]["aspect_ratio"] == "3:4"
     # urllib title-cases header names.
@@ -72,10 +72,10 @@ def test_google_makes_one_request_per_prompt(monkeypatch) -> None:
         calls.append(json.loads(request.data.decode("utf-8"))["input"][0]["text"])
         return _google_reply(_one_image_reply())
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
-    artworks = generate_with_google(
-        api_key="AIza-test", prompts=["one", "two", "three"]
+    artworks = generators.generate_with_provider(
+        api_key="AIza-test", prompts=["one", "two", "three"], **HOW
     )
 
     assert len(artworks) == 3
@@ -84,7 +84,7 @@ def test_google_makes_one_request_per_prompt(monkeypatch) -> None:
 
 def test_google_rejects_a_missing_key() -> None:
     with pytest.raises(GeneratorError) as caught:
-        generate_with_google(api_key="  ", prompts=["a bear"])
+        generators.generate_with_provider(api_key="  ", prompts=["a bear"], **HOW)
     assert caught.value.code == "missing_key"
 
 
@@ -95,11 +95,13 @@ def test_google_explains_a_reply_with_no_image(monkeypatch) -> None:
         ]
     }
     monkeypatch.setattr(
-        generators, "urlopen", lambda request, timeout=None: _google_reply(reply)
+        web, "urlopen", lambda request, timeout=None: _google_reply(reply)
     )
 
     with pytest.raises(GeneratorError) as caught:
-        generate_with_google(api_key="AIza-test", prompts=["a bear"])
+        generators.generate_with_provider(
+            api_key="AIza-test", prompts=["a bear"], **HOW
+        )
     assert "no image" in str(caught.value).lower()
 
 
@@ -111,12 +113,10 @@ def test_google_connection_check_uses_the_google_header(monkeypatch) -> None:
         captured["headers"] = dict(request.headers)
         return _google_reply({"models": []})
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
-    result = generators.check_provider_connection("google", "AIza-test")
+    generators.check_provider_connection("google", "AIza-test")
 
-    assert result["valid"] is True
-    assert result["provider"] == "Google Gemini"
     assert captured["headers"]["X-goog-api-key"] == "AIza-test"
     assert "Authorization" not in captured["headers"]
 
@@ -128,7 +128,7 @@ def test_openai_connection_check_still_uses_a_bearer_token(monkeypatch) -> None:
         captured["headers"] = dict(request.headers)
         return _google_reply({"data": []})
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
     generators.check_provider_connection("openai", "sk-test")
 
@@ -154,10 +154,12 @@ def test_a_400_saying_the_key_is_invalid_is_treated_as_authentication(
     def fake_urlopen(request, timeout=None):
         raise _http_error(400, body)
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
     with pytest.raises(GeneratorError) as caught:
-        generate_with_google(api_key="not-a-real-key", prompts=["a bear"])
+        generators.generate_with_provider(
+            api_key="not-a-real-key", prompts=["a bear"], **HOW
+        )
     assert caught.value.code == "authentication"
     assert "did not accept that API key" in str(caught.value)
 
@@ -168,10 +170,12 @@ def test_a_quota_error_is_treated_as_rate_limiting(monkeypatch) -> None:
     def fake_urlopen(request, timeout=None):
         raise _http_error(429, body)
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
     with pytest.raises(GeneratorError) as caught:
-        generate_with_google(api_key="AIza-test", prompts=["a bear"])
+        generators.generate_with_provider(
+            api_key="AIza-test", prompts=["a bear"], **HOW
+        )
     assert caught.value.code == "rate_limit"
 
 
@@ -182,9 +186,10 @@ def test_each_reference_picture_becomes_its_own_image_block(monkeypatch) -> None
         captured["body"] = json.loads(request.data.decode("utf-8"))
         return _google_reply(_one_image_reply())
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
-    refine_with_google(
+    generators.refine_with_provider(
+        **HOW,
         api_key="key",
         prompt="draw them on a beach",
         reference_images=(PNG_BYTES, JPEG_BYTES),

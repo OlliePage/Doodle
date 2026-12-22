@@ -9,13 +9,11 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import (
-    appearance,
     generators,
     model_watch,
-    variations,
-    wordsearch_words,
 )
-from colouring_factory.generators import GeneratorError
+from colouring_factory.apis import openai_api
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.providers import PROVIDERS
 from colouring_factory.storage import load_settings, save_settings
@@ -121,7 +119,7 @@ def test_a_plain_title_says_why_on_the_sheet_and_in_studio(monkeypatch) -> None:
     def broken(model, key, instruction):
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(wordsearch_words, "_openai_text", broken)
+    monkeypatch.setattr(openai_api, "write", broken)
     settings = load_settings()
     settings |= {"home_mode": "Word search", "wordsearch_pictures": False}
     save_settings(settings)
@@ -146,12 +144,8 @@ def test_drawings_planned_without_the_text_model_say_so(monkeypatch) -> None:
     def broken(model, key, instruction):
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(variations, "_openai_text", broken)
-    monkeypatch.setattr(
-        generators,
-        "generate_with_openai",
-        lambda **kw: [GeneratedArtwork(PICTURE, kw["prompts"][0], "OpenAI", "m")],
-    )
+    monkeypatch.setattr(openai_api, "write", broken)
+    monkeypatch.setattr(openai_api, "draw", lambda prompt, order: (PICTURE, {}))
     settings = load_settings()
     settings |= {"quick_alternatives": 2, "quick_pair_grown_up": False}
     save_settings(settings)
@@ -172,7 +166,7 @@ def test_studio_says_so_as_soon_as_the_drawings_arrive(monkeypatch) -> None:
     def broken(model, key, instruction):
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(variations, "_openai_text", broken)
+    monkeypatch.setattr(openai_api, "write", broken)
     monkeypatch.setattr(
         generators,
         "generate_with_provider",
@@ -188,10 +182,10 @@ def test_studio_says_so_as_soon_as_the_drawings_arrive(monkeypatch) -> None:
 
 
 def test_a_photo_that_cannot_be_read_says_so_straight_away(monkeypatch) -> None:
-    def broken(model, key, photos, instruction):
+    def broken(model, key, instruction, *photos):
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(appearance, "_openai_vision_text", broken)
+    monkeypatch.setattr(openai_api, "write", broken)
     at = AppTest.from_file(APP, default_timeout=120)
     at.session_state["screen"] = "characters"
     at.run()

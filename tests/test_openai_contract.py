@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from colouring_factory import generators
+from colouring_factory.errors import GeneratorError
 
 ORIGINAL = (
     Path(__file__).resolve().parents[1] / "assets" / "demo_dinosaur.png"
@@ -71,17 +72,16 @@ def _capture_edit_request(monkeypatch) -> dict:
     fake.OpenAI = _Client
     monkeypatch.setitem(sys.modules, "openai", fake)
 
-    with pytest.raises(Exception):
-        # The fake returns no image bytes, which is fine: the request has
-        # already been captured by then.
-        generators.refine_with_openai(
+    # The fake returns no picture, but by then the request has been captured.
+    with pytest.raises(GeneratorError):
+        generators.refine_with_provider(
+            provider_id="openai",
             api_key="sk-test",
             image_bytes=ORIGINAL,
             prompt="give the bear a hat",
             model="gpt-image-2",
             size="1024x1536",
             quality="medium",
-            closeness=0.85,
         )
     assert calls, "the edit request was never made"
     return calls[0]
@@ -113,9 +113,9 @@ def test_every_fixed_choice_doodle_sends_is_one_the_sdk_allows(monkeypatch) -> N
 
 
 def test_the_helper_itself_recognises_a_fixed_choice() -> None:
-    assert _allowed_words(typing.Optional[typing.Literal["high", "low"]]) == {
+    assert _allowed_words(typing.Optional[typing.Literal["high", "low"]]) == {  # noqa: UP045
         "high",
         "low",
     }
     assert _allowed_words(str) is None
-    assert _allowed_words(typing.Union[str, typing.Literal["auto"]]) is None
+    assert _allowed_words(typing.Union[str, typing.Literal["auto"]]) is None  # noqa: UP007

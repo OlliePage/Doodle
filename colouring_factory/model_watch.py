@@ -13,13 +13,15 @@ import json
 import re
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
 
-from .generators import GeneratorError, _normalise_error, model_end_dates
+from .apis.openai_api import model_end_dates
+from .errors import GeneratorError, explain, status_of
 from .providers import ProviderSpec, get_provider
 from .storage import data_root
 
@@ -120,9 +122,7 @@ def standing(provider_id: str, model: str, *, today: date | None = None) -> Stan
     return Standing(gone=ends < today, ends=ends, days_left=(ends - today).days)
 
 
-def replacements(
-    provider_id: str, model: str, *, today: date | None = None, count: int = 2
-) -> list[str]:
+def replacements(provider_id: str, model: str, *, count: int = 2) -> list[str]:
     """The newest drawing models with no end date, from the provider's own list."""
 
     models = _saved(provider_id).get("models") or {}
@@ -152,15 +152,10 @@ def text_model_in_use(spec: ProviderSpec) -> str:
     return next(iter(_text_models(spec)), "")
 
 
-def _status(exc: Exception) -> int | None:
-    # Google's refusals are urllib errors, which keep the number elsewhere.
-    return exc.code if isinstance(exc, HTTPError) else getattr(exc, "status_code", None)
-
-
 def _has_gone(exc: Exception) -> bool:
     if isinstance(exc, GeneratorError):
         return exc.code == "model_gone"
-    status = _status(exc)
+    status = status_of(exc)
     return status == 404 or ("model_not_found" in str(exc) and status != 403)
 
 
@@ -218,10 +213,9 @@ def _own_words(exc: Exception) -> str:
 
     body = ""
     if isinstance(exc, HTTPError):
-        try:
+        # Already read, and shut, where the web call had to explain it.
+        with suppress(OSError, ValueError):
             body = exc.read().decode("utf-8", errors="replace")
-        except (OSError, ValueError):
-            pass
     return f"{exc} {body}".strip()
 
 
@@ -243,14 +237,14 @@ def _explain(exc: Exception | None, label: str) -> tuple[str, str]:
     words = _own_words(exc)
     if _has_gone(exc):
         return "model_gone", words
-    code = _normalise_error(label, exc, status_code=_status(exc), details=words).code
+    code = explain(label, exc, details=words).code
     if code == "network" and isinstance(exc, HTTPError):
         code = ""
     return code, words
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def record_problem(

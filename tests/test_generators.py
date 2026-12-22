@@ -7,7 +7,8 @@ from io import BytesIO
 
 from PIL import Image
 
-from colouring_factory.generators import GeneratorError, generate_with_openai
+from colouring_factory.errors import GeneratorError
+from colouring_factory.generators import generate_with_provider
 
 
 def _png_bytes() -> bytes:
@@ -38,7 +39,8 @@ def test_openai_adapter_decodes_base64_and_passes_output_settings(monkeypatch) -
     fake_module.OpenAI = _Client
     monkeypatch.setitem(sys.modules, "openai", fake_module)
 
-    output = generate_with_openai(
+    output = generate_with_provider(
+        provider_id="openai",
         api_key="test-key",
         prompts=["A line drawing of a bear", "A line drawing of a kite"],
         model="gpt-image-2",
@@ -62,7 +64,9 @@ def test_openai_adapter_decodes_base64_and_passes_output_settings(monkeypatch) -
 
 def test_openai_adapter_requires_key() -> None:
     try:
-        generate_with_openai(api_key="", prompts=["test"])
+        generate_with_provider(
+            provider_id="openai", api_key="", prompts=["test"], model="m", size="s"
+        )
     except GeneratorError as exc:
         assert "API key" in str(exc)
     else:

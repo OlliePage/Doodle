@@ -3,8 +3,8 @@ from io import BytesIO
 
 import pytest
 
-from colouring_factory import variations
-from colouring_factory.generators import GeneratorError
+from colouring_factory.apis import openai_api, web
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.variations import (
     VARIATION_AXES,
@@ -135,7 +135,7 @@ THREE_BRIEFS = json.dumps(
 
 def test_written_briefs_parses_a_json_list(monkeypatch) -> None:
     monkeypatch.setattr(
-        variations,
+        web,
         "urlopen",
         lambda request, timeout=None: _google_text_reply(THREE_BRIEFS),
     )
@@ -149,7 +149,7 @@ def test_written_briefs_parses_a_json_list(monkeypatch) -> None:
 def test_written_briefs_tolerates_a_fenced_code_block(monkeypatch) -> None:
     fenced = f"```json\n{THREE_BRIEFS}\n```"
     monkeypatch.setattr(
-        variations, "urlopen", lambda request, timeout=None: _google_text_reply(fenced)
+        web, "urlopen", lambda request, timeout=None: _google_text_reply(fenced)
     )
     assert (
         len(
@@ -161,7 +161,7 @@ def test_written_briefs_tolerates_a_fenced_code_block(monkeypatch) -> None:
 
 def test_written_briefs_rejects_the_wrong_count(monkeypatch) -> None:
     monkeypatch.setattr(
-        variations,
+        web,
         "urlopen",
         lambda request, timeout=None: _google_text_reply(THREE_BRIEFS),
     )
@@ -172,7 +172,7 @@ def test_written_briefs_rejects_the_wrong_count(monkeypatch) -> None:
 def test_written_briefs_rejects_duplicates(monkeypatch) -> None:
     duplicated = json.dumps(["The bear runs.", "the bear runs", "The bear sits."])
     monkeypatch.setattr(
-        variations,
+        web,
         "urlopen",
         lambda request, timeout=None: _google_text_reply(duplicated),
     )
@@ -191,7 +191,7 @@ def test_a_failed_text_call_falls_back_to_axes(monkeypatch) -> None:
     def explode(request, timeout=None):
         raise TimeoutError("no network")
 
-    monkeypatch.setattr(variations, "urlopen", explode)
+    monkeypatch.setattr(web, "urlopen", explode)
     briefs = build_variation_briefs(
         "a bear flying a kite", 3, provider_id="google", api_key="AIza-test"
     )
@@ -200,7 +200,7 @@ def test_a_failed_text_call_falls_back_to_axes(monkeypatch) -> None:
 
 def test_a_malformed_reply_falls_back_to_axes(monkeypatch) -> None:
     monkeypatch.setattr(
-        variations,
+        web,
         "urlopen",
         lambda request, timeout=None: _google_text_reply("not json at all"),
     )
@@ -221,7 +221,7 @@ def test_one_alternative_needs_no_text_call(monkeypatch) -> None:
     def explode(request, timeout=None):
         raise AssertionError("no text call should be made for a single picture")
 
-    monkeypatch.setattr(variations, "urlopen", explode)
+    monkeypatch.setattr(web, "urlopen", explode)
     assert build_variation_briefs("a bear", 1, provider_id="google", api_key="k") == (
         "a bear",
     )
@@ -234,7 +234,7 @@ def test_the_cast_is_written_into_every_alternative(monkeypatch) -> None:
         asked.append(instruction)
         return '["Rob digs while Aria holds the tree.", "Aria waters it as Rob rests."]'
 
-    monkeypatch.setattr(variations, "_openai_text", text)
+    monkeypatch.setattr(openai_api, "write", text)
     build_variation_briefs(
         "planting a tree",
         2,

@@ -1,0 +1,145 @@
+:root {
+  --doodle-ink: #171717;
+  --doodle-muted: #676b70;
+  --doodle-line: #e1e4e8;
+  --doodle-soft: #f7f7f8;
+  --doodle-primary: #4f46e5;
+}
+
+#MainMenu, footer {visibility: hidden;}
+[data-testid="stDecoration"] {display: none;}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  /* Wide enough to stand a children's sheet beside a grown-up one at a
+     size worth looking at. The page config has always said layout="wide";
+     this was the rule quietly narrowing it back to one long column. */
+  max-width: 1520px;
+  padding-top: 5rem;
+  padding-bottom: 3rem;
+  overflow: visible;
+}
+[data-testid="stSidebar"] .block-container {padding-top: 2rem;}
+.small-muted {color: var(--doodle-muted); font-size: 0.88rem;}
+.step-label {
+  font-weight: 760;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  font-size: .73rem;
+  color: #73777d;
+  margin-top: .6rem;
+}
+.geometry-box {
+  border: 1px solid var(--doodle-line);
+  border-radius: 1rem;
+  padding: .9rem 1rem;
+  margin-top: .6rem;
+  background: #fff;
+}
+.studio-subtitle {
+  color: var(--doodle-muted);
+  font-size: .98rem;
+  margin: .1rem 0 1.25rem;
+}
+.doodle-logo {
+  position: relative;
+  display: table;
+  overflow: visible;
+  color: var(--doodle-ink);
+  font-family: "Arial Rounded MT Bold", "Trebuchet MS", "Avenir Next", sans-serif;
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -.105em;
+  white-space: nowrap;
+  user-select: none;
+  padding: .12em .04em .08em 0;
+}
+.doodle-logo--hero {
+  margin: 0 auto 2.35rem;
+  font-size: clamp(4.9rem, 12vw, 8.15rem);
+  padding-right: .16em;
+}
+.doodle-logo--compact {
+  margin: 0 0 .25rem;
+  font-size: 2.35rem;
+  padding-right: .16em;
+}
+.doodle-logo--centred {
+  margin-left: auto;
+  margin-right: auto;
+}
+.doodle-letter {
+  position: relative;
+  display: inline-block;
+  -webkit-text-stroke: .012em rgba(20, 20, 20, .13);
+  text-shadow: 0 .035em 0 rgba(20, 20, 20, .08);
+}
+.doodle-letter--1 {color: #4f46e5; transform: rotate(-4deg) translateY(.01em);}
+.doodle-letter--2 {color: #f45b69; transform: rotate(3deg) translateY(-.025em);}
+.doodle-letter--3 {color: #f5a623; transform: rotate(-2deg) translateY(.018em);}
+.doodle-letter--4 {color: #16a085; transform: rotate(3deg) translateY(-.005em);}
+.doodle-letter--5 {color: #8b5cf6; transform: rotate(-3deg) translateY(.025em);}
+.doodle-letter--6 {color: #0ea5e9; transform: rotate(2deg) translateY(-.018em);}
+.doodle-logo__spark {
+  position: absolute;
+  right: -.08em;
+  top: -.12em;
+  color: #f5a623;
+  font-family: Georgia, serif;
+  font-size: .22em;
+  letter-spacing: 0;
+  transform: rotate(12deg);
+}
+.doodle-logo--hero::after {
+  content: "";
+  display: block;
+  width: 73%;
+  height: .11em;
+  margin: .1em auto 0;
+  border-top: .055em solid #202124;
+  border-radius: 50%;
+  transform: rotate(-1.5deg);
+}
+div[data-testid="stButton"] > button,
+div[data-testid="stDownloadButton"] > button,
+div[data-testid="stLinkButton"] > a {
+  min-height: 2.75rem;
+  border-radius: 999px;
+}
+div[data-testid="stButton"] > button:focus-visible,
+div[data-testid="stDownloadButton"] > button:focus-visible,
+div[data-testid="stLinkButton"] > a:focus-visible {
+  outline: 3px solid rgba(79, 70, 229, .24);
+  outline-offset: 2px;
+}
+.stTabs [data-baseweb="tab-list"] {gap: .35rem;}
+.stTabs [data-baseweb="tab"] {border-radius: 999px; padding-left: 1rem; padding-right: 1rem;}
+.stTabs [aria-selected="true"] {background: var(--doodle-soft);}
+@media (max-width: 640px) {
+  .block-container, [data-testid="stMainBlockContainer"] {
+    padding-top: 2rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+}
+
+/* Selectable on purpose. The badge exists so two people can confirm
+   they are running the same code, which means reading it out is not
+   enough — it has to be copyable. One click takes the whole label. */
+.doodle-build {
+  position: fixed;
+  right: .4rem;
+  bottom: .15rem;
+  z-index: 1000;
+  padding: .35rem .5rem;
+  font-size: .7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--doodle-muted, #676b70);
+  opacity: .55;
+  cursor: text;
+  -webkit-user-select: all;
+  user-select: all;
+  transition: opacity .15s ease;
+}
+.doodle-build:hover {
+  opacity: 1;
+}

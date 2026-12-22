@@ -58,6 +58,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(
         generators, "refine_with_provider", lambda **kw: draw(kw["prompt"])
     )
+
     def briefs(idea, count, *, cast=(), **_keys):
         record["in_every_scene"].append(list(cast))
         return [f"{idea}, take {n + 1}" for n in range(count)]
