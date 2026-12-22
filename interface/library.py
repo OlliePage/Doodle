@@ -5,7 +5,12 @@ from __future__ import annotations
 import streamlit as st
 
 from colouring_factory.models import GeneratedArtwork
-from colouring_factory.storage import list_library_items, load_doodle
+from colouring_factory.storage import (
+    is_favourite_id,
+    list_library_items,
+    load_doodle,
+    set_favourite,
+)
 from interface.artwork import (
     is_traced,
     prepare_outputs,
@@ -19,6 +24,21 @@ from interface.word_search import open_word_search
 
 def saved_doodle_count() -> int:
     return len(list_library_items())
+
+
+def render_favourite_button(doodle_id: str, *, key_prefix: str = "") -> None:
+    """Keep the doodle on screen, or stop keeping it."""
+
+    kept = bool(doodle_id) and is_favourite_id(doodle_id)
+    action = "unfavourite" if kept else "favourite"
+    if st.button(
+        "Remove from favourites" if kept else "Add to favourites",
+        width="stretch",
+        icon=":material/heart_minus:" if kept else ":material/favorite:",
+        key=f"{key_prefix}_{action}" if key_prefix else None,
+    ):
+        set_favourite(doodle_id, not kept)
+        st.rerun()
 
 
 def open_doodle(item_id: str) -> bool:

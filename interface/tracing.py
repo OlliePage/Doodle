@@ -64,3 +64,28 @@ def trace_page(
     artwork.metadata["traced"] = True
     st.session_state.untraced_draft = None
     return artwork
+
+
+def draw_from_pictures(
+    request: dict,
+    people: tuple[tuple[str, bytes], ...],
+    *,
+    draft_key: tuple,
+    level: str,
+    style: str,
+    target: str,
+) -> GeneratedArtwork:
+    """One picture from a request that carries pictures: in pencil and then
+    traced where there are real people in it, and drawn outright otherwise."""
+
+    if not people:
+        return generators.refine_with_provider(**request)
+    return trace_page(
+        pencil_draft(draft_key, **request),
+        people,
+        level=level,
+        style=style,
+        model=request["model"],
+        quality=request["quality"],
+        target=target,
+    )

@@ -7,7 +7,7 @@ import streamlit as st
 from colouring_factory.storage import change_settings, load_settings, save_settings
 from colouring_factory.wordsearch import PRESETS as WORD_SEARCH_PRESETS
 from colouring_factory.wordsearch import WordSearchSettings
-from interface.word_search import (
+from interface.word_search_settings import (
     WORD_DIRECTIONS,
     custom_word_search_from_state,
     default_word_search_level,

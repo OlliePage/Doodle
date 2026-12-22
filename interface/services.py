@@ -50,6 +50,18 @@ class Service(NamedTuple):
     spec: ProviderSpec
     key: str
 
+    @property
+    def can_draw_from_pictures(self) -> bool:
+        """Needed for anybody saved, and for a dropped picture."""
+
+        return bool(self.key) and self.spec.max_reference_images >= 1
+
+    @property
+    def can_describe_pictures(self) -> bool:
+        """Describing is a text call, so it needs a text model instead."""
+
+        return bool(self.key) and bool(self.spec.text_model)
+
 
 def service_in_use() -> Service:
     provider_id = active_provider_id()

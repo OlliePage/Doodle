@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from itertools import cycle, islice
 
 import streamlit as st
 from PIL import Image
@@ -38,6 +39,7 @@ from interface.problems import forget_shown_problems, render_new_problems, show_
 from interface.services import (
     DEFAULT_QUALITY,
     PORTRAIT_QUALITY,
+    Service,
     model_for,
     service_in_use,
 )
@@ -82,69 +84,60 @@ def portrait_choice_count() -> int:
 
 
 def _draw_character_portraits(
-    photos: tuple[bytes, ...],
-    name: str,
-    kind: str,
-    marks: str,
-    appearance: str = "",
-    *,
-    count: int = 1,
-    faces: tuple[bytes, ...] = (),
+    pending: dict, *, count: int
 ) -> list[tuple[str, GeneratedArtwork]]:
-    """Draw a character's faithful portrait from their photographs, for anybody
-    who has no character sheets,
-    `count` times at once so a choice of three takes as long as one, each
-    with a different expression (Ollie, 2 December 2026), labelled.
+    """Faithful portraits drawn from the photographs, for anybody who has no
+    character sheets: `count` at once, so a choice of three takes as long as
+    one, each with a different expression (Ollie, 2 December 2026).
 
-    Uses the provider's square size, not its portrait size: a portrait is
-    nothing but a face, and a face is the most badge-shaped thing Doodle draws.
-    The request is built here, on the script's own thread, because it reads
-    the session; only the provider calls go to the pool. Whatever succeeds is
-    offered, and only when every one fails is the first failure raised.
+    In the provider's square size: a portrait is nothing but a face, and a face
+    is the most badge-shaped thing Doodle draws.
     """
 
-    provider_id, spec, api_key = service_in_use()
-    settings = load_settings()
-    faces, photos = _portrait_references(
-        tuple(photos), tuple(faces), spec.max_reference_images
+    service = service_in_use()
+    close_ups, photos = _portrait_references(
+        tuple(pending["photos"]),
+        tuple(pending["faces"]),
+        service.spec.max_reference_images,
     )
-
-    def request(expression: str) -> dict:
-        return dict(
-            provider_id=provider_id,
-            api_key=api_key,
-            prompt=build_character_portrait_prompt(
-                name,
-                kind,
-                marks,
-                appearance,
-                photo_count=len(photos),
-                close_ups=len(faces),
-                expression=expression,
-            ),
-            reference_images=faces + photos,
-            model=model_for(provider_id, spec, settings),
-            size=spec.square_size,
-            # A portrait is drawn once and copied into every picture after
-            # it, so it always gets the most careful drawing (Ollie, 2
-            # December 2026, asking for more effort on the expressions).
-            quality=PORTRAIT_QUALITY,
-        )
-
-    if count <= 1:
-        return [
-            (
-                "",
-                generators.refine_with_provider(**request(DEFAULT_PORTRAIT_EXPRESSION)),
-            )
-        ]
-    expressions = [
-        PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)]
-        for index in range(count)
-    ]
+    expressions = (
+        [("", DEFAULT_PORTRAIT_EXPRESSION)]
+        if count <= 1
+        else list(islice(cycle(PORTRAIT_EXPRESSIONS), count))
+    )
     return _drawn_together(
-        [(label, request(sentence)) for label, sentence in expressions]
+        [
+            (
+                label,
+                {
+                    **_portrait_request(service),
+                    "prompt": build_character_portrait_prompt(
+                        pending["name"],
+                        pending["kind"],
+                        pending["brief"],
+                        pending["appearance"],
+                        photo_count=len(photos),
+                        close_ups=len(close_ups),
+                        expression=expression,
+                    ),
+                    "reference_images": close_ups + photos,
+                },
+            )
+            for label, expression in expressions
+        ]
     )
+
+
+def _portrait_request(service: Service) -> dict:
+    return {
+        "provider_id": service.id,
+        "api_key": service.key,
+        "model": model_for(service.id, service.spec, load_settings()),
+        "size": service.spec.square_size,
+        # Drawn once and copied into every picture after it, so a portrait
+        # always gets the most careful drawing (Ollie, 2 December 2026).
+        "quality": PORTRAIT_QUALITY,
+    }
 
 
 def _drawn_together(
@@ -191,32 +184,21 @@ def _trace_portraits(
     invents a rounder, more ordinary child (Ollie, 21 December 2026).
     """
 
-    provider_id, spec, api_key = service_in_use()
     sheets = pending["sheets"]
     if len(sheets) > 1:
         heads = cut_heads(sheets[1], across=3, down=2)
         # Asked again, move on to expressions not offered yet.
-        offered = set(pending.get("labels") or ())
+        offered = set(pending["labels"])
         ordered = sorted(_SHEET_HEADS, key=lambda head: head[1] in offered)
         chosen = [(label, heads[place]) for place, label in ordered[:count]]
     else:
         chosen = [("", cut_heads(sheets[0], across=4)[0])]
+    request = {
+        **_portrait_request(service_in_use()),
+        "prompt": build_traced_portrait_prompt(pending["name"]),
+    }
     return _drawn_together(
-        [
-            (
-                label,
-                dict(
-                    provider_id=provider_id,
-                    api_key=api_key,
-                    prompt=build_traced_portrait_prompt(pending["name"]),
-                    reference_images=(head,),
-                    model=model_for(provider_id, spec, load_settings()),
-                    size=spec.square_size,
-                    quality=PORTRAIT_QUALITY,
-                ),
-            )
-            for label, head in chosen
-        ]
+        [(label, {**request, "reference_images": (head,)}) for label, head in chosen]
     )
 
 
@@ -298,15 +280,7 @@ def draw_and_offer(pending: dict, *, spinner: str) -> None:
         pending, artworks = _draw_character_sheets(pending)
     else:
         with st.spinner(spinner):
-            artworks = _draw_character_portraits(
-                pending["photos"],
-                pending["name"],
-                pending["kind"],
-                pending["brief"],
-                pending["appearance"],
-                count=portrait_choice_count(),
-                faces=pending["faces"],
-            )
+            artworks = _draw_character_portraits(pending, count=portrait_choice_count())
     _offer_or_use_portraits(pending, artworks)
 
 
@@ -490,7 +464,7 @@ def render_portrait_choices() -> bool:
     waiting. Returns whether it was shown.
     """
 
-    pending = st.session_state.get("portrait_choices")
+    pending = st.session_state.portrait_choices
     if not pending:
         return False
 
@@ -510,11 +484,10 @@ def render_portrait_choices() -> bool:
             "to suit each scene: a smile here does not mean smiling in every "
             "picture."
         )
-    labels = pending.get("labels") or [""] * len(candidates)
     # None at all when the sheets were drawn and the portraits then failed.
     wanted = len(candidates) or portrait_choice_count()
     for index, (column, candidate, label) in enumerate(
-        zip(st.columns(wanted), candidates, labels)
+        zip(st.columns(wanted), candidates, pending["labels"], strict=False)
     ):
         with column:
             st.image(candidate, width="stretch", caption=label or None)
@@ -530,34 +503,7 @@ def render_portrait_choices() -> bool:
 
     more_col, cancel_col = st.columns(2)
     with more_col:
-        if st.button(
-            f"Draw {wanted} more" if candidates else "Draw the portraits",
-            key="draw_more_portraits",
-            width="stretch",
-            icon=":material/refresh:",
-            help=f"{cost_of(wanted)}.",
-        ) and not drawing_already_in_flight("busy_more_portraits"):
-            try:
-                with mark_in_flight("busy_more_portraits"):
-                    with st.spinner(f"Drawing {pending['name']} again…"):
-                        artworks = (
-                            _trace_portraits(pending, count=wanted)
-                            if pending.get("sheets")
-                            else _draw_character_portraits(
-                                pending["photos"],
-                                pending["name"],
-                                pending["kind"],
-                                pending["brief"],
-                                pending["appearance"],
-                                count=wanted,
-                                faces=pending.get("faces", ()),
-                            )
-                        )
-            except GeneratorError as exc:
-                show_guidance(exc.code, detail=str(exc))
-            else:
-                st.session_state.portrait_choices = portrait_choices(pending, artworks)
-                st.rerun()
+        _render_draw_more(pending, wanted)
     with cancel_col:
         if st.button(
             "Cancel",
@@ -573,6 +519,32 @@ def render_portrait_choices() -> bool:
             st.session_state.portrait_choices = None
             st.rerun()
     return True
+
+
+def _render_draw_more(pending: dict, wanted: int) -> None:
+    if not st.button(
+        f"Draw {wanted} more" if pending["candidates"] else "Draw the portraits",
+        key="draw_more_portraits",
+        width="stretch",
+        icon=":material/refresh:",
+        help=f"{cost_of(wanted)}.",
+    ) or drawing_already_in_flight("busy_more_portraits"):
+        return
+    try:
+        with (
+            mark_in_flight("busy_more_portraits"),
+            st.spinner(f"Drawing {pending['name']} again…"),
+        ):
+            artworks = (
+                _trace_portraits(pending, count=wanted)
+                if pending.get("sheets")
+                else _draw_character_portraits(pending, count=wanted)
+            )
+    except GeneratorError as exc:
+        show_guidance(exc.code, detail=str(exc))
+        return
+    st.session_state.portrait_choices = portrait_choices(pending, artworks)
+    st.rerun()
 
 
 def draw_character_caricature_as_doodle(character) -> None:

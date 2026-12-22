@@ -5,20 +5,19 @@ from __future__ import annotations
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import streamlit as st
 
 from colouring_factory import characters
 from colouring_factory.characters import character_brief
 from colouring_factory.generators import GeneratorError
-from colouring_factory.providers import get_provider
 from colouring_factory.storage import (
     change_settings,
     load_settings,
     record_doodle,
     update_doodle,
 )
-from colouring_factory.wordsearch import PRESETS as WORD_SEARCH_PRESETS
 from colouring_factory.wordsearch import (
     WordSearchSettings,
     build_puzzle,
@@ -35,107 +34,16 @@ from colouring_factory.wordsearch_words import (
 )
 from interface.artwork import clear_current_doodle, set_current_artwork
 from interface.problems import forget_shown_problems
-from interface.services import active_provider_id, model_for, provider_key
-
-# ---------------------------------------------------------------------------
-# Word searches. A switch on the homepage turns the idea box into a topic or a
-# list of words, and the sheet that comes back is a PDF rather than a drawing.
-# The pieces that build it live in colouring_factory/wordsearch*.py; this is
-# only the screens and the settings that choose between them.
-# ---------------------------------------------------------------------------
-
-COLOURING_MODE = "Colouring page"
-
-
-WORD_SEARCH_MODE = "Word search"
-
-
-WORD_DIRECTIONS = ("across", "down", "diagonal", "backwards")
-
-
-ORIENTATIONS = ("Landscape", "Portrait")
-
-
-def home_mode() -> str:
-    chosen = st.session_state.get("home_mode") or load_settings().get("home_mode")
-    return WORD_SEARCH_MODE if chosen == WORD_SEARCH_MODE else COLOURING_MODE
-
-
-def choose_home_mode() -> None:
-    chosen = st.session_state.get("home_mode")
-    # A segmented control returns None when its selection is cleared, which
-    # must not overwrite the saved mode with a null.
-    if chosen:
-        change_settings({"home_mode": chosen})
-
-
-def word_search_favourites(settings: dict) -> list[dict]:
-    kept = []
-    for entry in settings.get("wordsearch_favourites") or []:
-        if (
-            isinstance(entry, dict)
-            and isinstance(entry.get("name"), str)
-            and isinstance(entry.get("settings"), dict)
-        ):
-            kept.append(entry)
-    return kept
-
-
-def default_word_search_level(settings: dict) -> str:
-    level = str(settings.get("quick_age_profile") or "")
-    return level if level in WORD_SEARCH_PRESETS else next(iter(WORD_SEARCH_PRESETS))
-
-
-def word_search_difficulty(settings: dict) -> tuple[str, str, WordSearchSettings]:
-    """The chosen difficulty as (stored value, label, settings)."""
-
-    default = default_word_search_level(settings)
-    value = str(settings.get("wordsearch_difficulty") or default)
-    if value in WORD_SEARCH_PRESETS:
-        return value, value, WORD_SEARCH_PRESETS[value]
-    try:
-        if value.startswith("fav:"):
-            for entry in word_search_favourites(settings):
-                if entry["name"] == value[4:]:
-                    return (
-                        value,
-                        entry["name"],
-                        WordSearchSettings.from_dict(entry["settings"]),
-                    )
-        elif value == "custom":
-            return (
-                value,
-                "Custom",
-                WordSearchSettings.from_dict(
-                    settings.get("wordsearch_custom")
-                    or WORD_SEARCH_PRESETS[default].to_dict()
-                ),
-            )
-    except (KeyError, TypeError, ValueError):
-        pass
-    return default, default, WORD_SEARCH_PRESETS[default]
-
-
-def custom_word_search_from_state() -> dict:
-    size = int(st.session_state.ws_custom_size)
-    chosen = [d for d in WORD_DIRECTIONS if d in st.session_state.ws_custom_dirs]
-    longest = min(int(st.session_state.ws_custom_maxlen), size)
-    return WordSearchSettings(
-        rows=size,
-        cols=size,
-        word_count=int(st.session_state.ws_custom_words),
-        min_len=min(3, longest),
-        max_len=longest,
-        directions=frozenset(chosen or ["across"]),
-        uppercase=bool(st.session_state.ws_custom_caps),
-    ).to_dict()
-
-
-def word_search_orientation(settings: dict) -> str:
-    # Landscape unless told otherwise: the word searches are done on a car
-    # tray, which is wider than it is deep.
-    saved = settings.get("wordsearch_orientation")
-    return saved if saved in ORIENTATIONS else ORIENTATIONS[0]
+from interface.services import (
+    Service,
+    model_for,
+    service_in_use,
+)
+from interface.word_search_settings import (
+    grid_name,
+    word_search_difficulty,
+    word_search_orientation,
+)
 
 
 def set_out_word_sheet(sheet: dict, orientation: str) -> None:
@@ -168,8 +76,7 @@ def set_out_word_sheet(sheet: dict, orientation: str) -> None:
 def _word_meanings(words: list[tuple[str, str]], topic: str) -> dict[str, str] | None:
     """What each word means on this sheet, or None if that is not known."""
 
-    provider_id = active_provider_id()
-    api_key, _source = provider_key(provider_id)
+    service = service_in_use()
     shown = [display for display, _letters in words]
     # Only the characters on this sheet: a child's description has no business
     # in a question about pyramids.
@@ -182,8 +89,8 @@ def _word_meanings(words: list[tuple[str, str]], topic: str) -> dict[str, str] |
             for c in characters.list_characters()
             if c.name.strip().lower() in on_the_sheet
         ],
-        provider_id=provider_id,
-        api_key=api_key,
+        provider_id=service.id,
+        api_key=service.key,
     )
 
 
@@ -193,7 +100,6 @@ def _build_word_sheet(
     seed: int,
     title: str,
     pictures: bool,
-    left_out: list[tuple[str, str]],
     meanings: dict[str, str] | None,
 ) -> dict:
     """Everything the result screen shows, built from its ingredients.
@@ -204,19 +110,17 @@ def _build_word_sheet(
 
     settings = WordSearchSettings.from_dict(settings_dict)
     puzzle = build_puzzle(words, settings, seed)
-    provider_id = active_provider_id()
-    spec = get_provider(provider_id)
+    service = service_in_use()
     saved = load_settings()
-    model = model_for(provider_id, spec, saved)
-    api_key, _source = provider_key(provider_id)
+    model = model_for(service.id, service.spec, saved)
     clues: dict[str, bytes | None] = {}
     if pictures and puzzle.placements:
         clues = clue_pictures(
             [p.word for p in puzzle.placements],
             meanings=meanings,
-            provider_id=provider_id,
+            provider_id=service.id,
             model=model,
-            api_key=api_key,
+            api_key=service.key,
         )
     sheet = {
         "words": [tuple(w) for w in words],
@@ -228,7 +132,6 @@ def _build_word_sheet(
         "model": model,
         "puzzle": puzzle,
         "clues": clues,
-        "left_out": list(left_out),
         "pictures_failed": bool(
             pictures and puzzle.placements and not any(clues.values())
         ),
@@ -292,7 +195,6 @@ def open_word_search(item_id: str, loaded: dict) -> bool:
                 int(metadata["seed"]),
                 title,
                 pictures,
-                [],
                 meanings,
             )
     except (KeyError, TypeError, ValueError, GeneratorError):
@@ -323,8 +225,17 @@ def open_word_search(item_id: str, loaded: dict) -> bool:
     return True
 
 
+class _CannotMake(Exception):
+    """Why no sheet can be made, in words for the homepage. `grid_size` is the
+    size of grid that would put it right, where one would."""
+
+    def __init__(self, reason: str, *, grid_size: int = 0) -> None:
+        super().__init__(reason)
+        self.grid_size = grid_size
+
+
 def submit_word_search() -> None:
-    prompt = str(st.session_state.get("home_prompt", "")).strip()
+    prompt = st.session_state.home_prompt.strip()
     if not prompt:
         return
     forget_shown_problems()
@@ -332,127 +243,125 @@ def submit_word_search() -> None:
     st.session_state.home_error = ""
     st.session_state.home_error_code = ""
     st.session_state.ws_fit_size = 0
-
-    settings = load_settings()
-    _value, _label, level = word_search_difficulty(settings)
-    pictures = bool(settings.get("wordsearch_pictures", True))
-    provider_id = active_provider_id()
-    spec = get_provider(provider_id)
-    model = model_for(provider_id, spec, settings)
-    api_key, _source = provider_key(provider_id)
-    if pictures and not api_key:
-        # The pictures are drawn by the connected image model, so say what to
-        # do rather than sending the sheet off to draw nothing.
-        st.session_state.home_error = (
-            f"{spec.label} is not connected yet, and the pictures beside the "
-            "words need it. Connect it from the model setting, or switch off "
-            "Pictures beside the words in the difficulty setting."
-        )
-        return
-
-    parsed = parse_word_input(prompt)
-    words: list[tuple[str, str]] = []
-    left_out: list[tuple[str, str]] = []
     try:
-        if parsed.kind == "topic":
-            with st.spinner("Thinking of words..."):
-                shown = words_for_topic(
-                    parsed.topic,
-                    word_count=level.word_count,
-                    min_len=level.min_len,
-                    max_len=level.max_len,
-                    provider_id=provider_id,
-                    api_key=api_key,
-                )
-            seen: set[str] = set()
-            for display in shown:
-                letters = re.sub(r"[^A-Z]", "", display.upper())
-                if letters and letters not in seen:
-                    seen.add(letters)
-                    words.append((display, letters))
-            words = words[: level.word_count]
-        else:
-            # Words a parent typed are the ones they chose on purpose, so the
-            # preset's word count and lengths, which exist to pick from a
-            # topic, do not apply. Only a word the grid cannot hold is left
-            # out, and build_puzzle names it.
-            words = list(parsed.words)
-        if not words:
-            skipped = ", ".join(f"{w} ({why})" for w, why in left_out)
-            st.session_state.home_error = (
-                "None of those words fit this difficulty."
-                + (f" Left out: {skipped}." if skipped else "")
-                + " Try other words, or pick a bigger setting."
-            )
-            return
-        # Checked before any picture is paid for: a list that cannot all fit
-        # is reported with the smallest grid that would hold it.
-        seed = seed_that_fits(words, level, random.SystemRandom().randrange(1, 2**31))
-        if seed is None and parsed.kind == "words":
-            size = smallest_grid_that_fits(words, level)
-            if size:
-                st.session_state.home_error = (
-                    f"Those {len(words)} words will not all fit on a "
-                    f"{level.rows} × {level.cols} grid. {grid_name(size).capitalize()} "
-                    "holds every one."
-                )
-                st.session_state.ws_fit_size = size
-            else:
-                st.session_state.home_error = (
-                    f"Those {len(words)} words will not fit even on the biggest "
-                    "grid, 15 × 15. Take some out and try again."
-                )
-            return
-        if seed is None:
-            # A topic's words are interchangeable, so a word that will not fit
-            # is simply left out and named on the result.
-            seed = random.SystemRandom().randrange(1, 2**31)
-        topic = parsed.topic if parsed.kind == "topic" else ""
-        # Two questions to the same model, neither needing the other's answer.
-        with (
-            st.spinner("Thinking about the words..."),
-            ThreadPoolExecutor(max_workers=1) as pool,
-        ):
-            naming = pool.submit(
-                title_for_sheet,
-                topic=topic,
-                words=[display for display, _letters in words],
-                provider_id=provider_id,
-                api_key=api_key,
-            )
-            meanings = _word_meanings(words, topic) if pictures else None
-            title = naming.result()
-        spinner_text = (
-            f"Drawing picture clues with {model}..."
-            if pictures
-            else "Making your word search..."
-        )
-        with st.spinner(spinner_text):
-            sheet = _build_word_sheet(
-                words,
-                level.to_dict(),
-                seed,
-                title,
-                pictures,
-                left_out,
-                meanings,
-            )
+        sheet = _make_word_sheet(prompt)
+    except _CannotMake as exc:
+        st.session_state.home_error = str(exc)
+        st.session_state.ws_fit_size = exc.grid_size
     except GeneratorError as exc:
         st.session_state.home_error = str(exc)
         st.session_state.home_error_code = exc.code
-        return
     except ValueError as exc:
         st.session_state.home_error = (
             f"That word search could not be prepared for printing: {exc}"
         )
-        return
-    _adopt_word_sheet(sheet)
+    else:
+        _adopt_word_sheet(sheet)
 
 
-def grid_name(size: int) -> str:
-    # "An 8 × 8 grid", "an 11 × 11 grid": the article follows the sound.
-    article = "an" if size in (8, 11) else "a"
-    return f"{article} {size} × {size} grid"
+def _make_word_sheet(prompt: str) -> dict:
+    settings = load_settings()
+    _value, _label, level = word_search_difficulty(settings)
+    pictures = bool(settings.get("wordsearch_pictures", True))
+    service = service_in_use()
+    if pictures and not service.key:
+        # The pictures are drawn by the connected image model, so say what to
+        # do rather than sending the sheet off to draw nothing.
+        raise _CannotMake(
+            f"{service.spec.label} is not connected yet, and the pictures beside the "
+            "words need it. Connect it from the model setting, or switch off "
+            "Pictures beside the words in the difficulty setting."
+        )
+
+    asked = parse_word_input(prompt)
+    if asked.kind == "topic":
+        words = _words_about(asked.topic, level, service)
+    else:
+        # Words a parent typed are the ones they chose on purpose, so the word
+        # count and lengths, which exist to pick from a topic, do not apply.
+        words = list(asked.words)
+    if not words:
+        raise _CannotMake(
+            "None of those words fit this difficulty. Try other words, or pick a "
+            "bigger setting."
+        )
+    # Before any picture is paid for.
+    seed = _seed_for(words, level, chosen_by_hand=asked.kind == "words")
+
+    # Two questions to the same model, neither needing the other's answer.
+    with (
+        st.spinner("Thinking about the words..."),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        naming = pool.submit(
+            title_for_sheet,
+            topic=asked.topic,
+            words=[display for display, _letters in words],
+            provider_id=service.id,
+            api_key=service.key,
+        )
+        meanings = _word_meanings(words, asked.topic) if pictures else None
+        title = naming.result()
+    model = model_for(service.id, service.spec, settings)
+    with st.spinner(
+        f"Drawing picture clues with {model}..."
+        if pictures
+        else "Making your word search..."
+    ):
+        return _build_word_sheet(
+            words, level.to_dict(), seed, title, pictures, meanings
+        )
+
+
+def _words_about(
+    topic: str, level: WordSearchSettings, service: Service
+) -> list[tuple[str, str]]:
+    """Each word as it is shown, and the letters of it that go in the grid."""
+
+    with st.spinner("Thinking of words..."):
+        shown = words_for_topic(
+            topic,
+            word_count=level.word_count,
+            min_len=level.min_len,
+            max_len=level.max_len,
+            provider_id=service.id,
+            api_key=service.key,
+        )
+    by_letters: dict[str, str] = {}
+    for display in shown:
+        letters = re.sub(r"[^A-Z]", "", display.upper())
+        if letters:
+            by_letters.setdefault(letters, display)
+    words = [(display, letters) for letters, display in by_letters.items()]
+    return words[: level.word_count]
+
+
+def _seed_for(
+    words: list[tuple[str, str]], level: WordSearchSettings, *, chosen_by_hand: bool
+) -> int:
+    seed = seed_that_fits(words, level, _new_seed())
+    if seed is not None:
+        return seed
+    if not chosen_by_hand:
+        # A topic's words are interchangeable, so one that will not fit is
+        # simply left out and named on the result.
+        return _new_seed()
+    size = smallest_grid_that_fits(words, level)
+    if size:
+        raise _CannotMake(
+            f"Those {len(words)} words will not all fit on a "
+            f"{level.rows} × {level.cols} grid. {grid_name(size).capitalize()} "
+            "holds every one.",
+            grid_size=size,
+        )
+    raise _CannotMake(
+        f"Those {len(words)} words will not fit even on the biggest "
+        "grid, 15 × 15. Take some out and try again."
+    )
+
+
+def _new_seed() -> int:
+    return random.SystemRandom().randrange(1, 2**31)
 
 
 def grow_word_search_grid(size: int) -> None:
@@ -460,15 +369,7 @@ def grow_word_search_grid(size: int) -> None:
 
     settings = load_settings()
     _value, _label, level = word_search_difficulty(settings)
-    grown = WordSearchSettings(
-        rows=size,
-        cols=size,
-        word_count=level.word_count,
-        min_len=level.min_len,
-        max_len=max(level.max_len, size),
-        directions=level.directions,
-        uppercase=level.uppercase,
-    )
+    grown = replace(level, rows=size, cols=size, max_len=max(level.max_len, size))
     change_settings(
         {"wordsearch_custom": grown.to_dict(), "wordsearch_difficulty": "custom"}
     )
@@ -482,7 +383,7 @@ def make_another_word_search() -> None:
     sheet = st.session_state.ws_sheet
     seed = sheet["seed"]
     while seed == sheet["seed"]:
-        seed = random.SystemRandom().randrange(1, 2**31)
+        seed = _new_seed()
     try:
         with st.spinner("Making another grid..."):
             meanings = sheet["meanings"]
@@ -494,7 +395,6 @@ def make_another_word_search() -> None:
                 seed,
                 sheet["title"],
                 sheet["pictures"],
-                sheet["left_out"],
                 meanings,
             )
     except (GeneratorError, ValueError) as exc:

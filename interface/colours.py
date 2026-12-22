@@ -14,6 +14,7 @@ from interface.artwork import is_shaded
 from interface.cast import recorded_cast
 from interface.problems import show_guidance
 from interface.services import (
+    Service,
     model_for,
     service_in_use,
 )
@@ -35,21 +36,17 @@ def render_doodle_with_colours(
     thing is that a child colours it.
     """
 
-    cache = st.session_state.setdefault("colour_previews", {})
-    key = colour_key(image_bytes)
-    coloured = cache.get(key)
+    coloured = st.session_state.colour_previews.get(colour_key(image_bytes))
     # Keyed per sheet. One shared flag meant showing the colours on one sheet
     # showed them on the other, and a pair has two pictures a parent may well
     # want to look at differently.
     showing_key = f"showing_colours_{key_prefix}"
-    showing = bool(st.session_state.get(showing_key)) and coloured is not None
+    showing = coloured is not None and st.session_state.get(showing_key)
 
     st.image(coloured if showing else image_bytes, width="stretch")
-    if is_shaded(st.session_state.get("current_metadata")):
+    if is_shaded(st.session_state.current_metadata):
         # Finished as it is: there are no outlines to suggest colours for.
         return
-
-    provider_id, spec, api_key = service_in_use()
 
     if showing:
         st.caption(
@@ -65,7 +62,6 @@ def render_doodle_with_colours(
             st.session_state[showing_key] = False
             st.rerun()
         return
-
     if coloured is not None:
         if st.button(
             "Show suggested colours",
@@ -77,51 +73,42 @@ def render_doodle_with_colours(
             st.rerun()
         return
 
-    if not spec.supports_edit:
+    service = service_in_use()
+    if not service.spec.supports_edit:
         st.caption(
-            f"{spec.label} cannot colour a picture in. Connect OpenAI or Google Gemini to try it."
+            f"{service.spec.label} cannot colour a picture in. Connect OpenAI or Google Gemini to try it."
         )
         return
-
+    busy_key = f"busy_colour_{key_prefix}"
     if not st.button(
         "Colour it in for me",
         key=f"{key_prefix}_make_colours",
         width="stretch",
         icon=":material/palette:",
         help="Draws a coloured copy to compare against. Costs one generation, and is never printed.",
-        disabled=not api_key,
-    ):
+        disabled=not service.key,
+    ) or drawing_already_in_flight(busy_key):
         return
-    colour_busy_key = f"busy_colour_{key_prefix}"
-    if drawing_already_in_flight(colour_busy_key):
-        # A queued replay of a click already being handled.
-        return
-
-    settings = load_settings()
-    model = model_for(provider_id, spec, settings)
-
     try:
-        with mark_in_flight(colour_busy_key):
-            with st.spinner("Choosing colours…"):
-                artwork = generators.refine_with_provider(
-                    provider_id=provider_id,
-                    api_key=api_key,
-                    image_bytes=image_bytes,
-                    prompt=build_colour_suggestion_prompt(
-                        [
-                            (member.name, member.appearance)
-                            for member in recorded_cast()
-                        ],
-                        detailed=detailed,
-                    ),
-                    model=model,
-                    size=spec.portrait_size,
-                )
+        with mark_in_flight(busy_key), st.spinner("Choosing colours…"):
+            suggestion = _colour_in(image_bytes, service, detailed=detailed)
     except GeneratorError as exc:
         show_guidance(exc.code, detail=str(exc))
         return
-
-    cache[key] = artwork.image_bytes
-    st.session_state.colour_previews = cache
+    st.session_state.colour_previews[colour_key(image_bytes)] = suggestion
     st.session_state[showing_key] = True
     st.rerun()
+
+
+def _colour_in(image_bytes: bytes, service: Service, *, detailed: bool) -> bytes:
+    return generators.refine_with_provider(
+        provider_id=service.id,
+        api_key=service.key,
+        image_bytes=image_bytes,
+        prompt=build_colour_suggestion_prompt(
+            [(member.name, member.appearance) for member in recorded_cast()],
+            detailed=detailed,
+        ),
+        model=model_for(service.id, service.spec, load_settings()),
+        size=service.spec.portrait_size,
+    ).image_bytes

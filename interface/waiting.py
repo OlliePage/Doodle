@@ -5,10 +5,10 @@ from __future__ import annotations
 import html
 
 import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
 
 from colouring_factory import model_watch
 from colouring_factory.generators import GeneratorError
-from colouring_factory.providers import get_provider
 from colouring_factory.storage import load_settings, quick_drawing_options
 from colouring_factory.timings import (
     BUCKET_COUNT,
@@ -37,7 +37,7 @@ from interface.planning import (
     plan_drawing,
     wants_grown_up_versions,
 )
-from interface.services import active_provider_id, model_for
+from interface.services import active_provider_id, model_for, service_in_use
 
 # The things on a craft table, drawn the way Doodle draws: black outlines on
 # white, nothing filled in. The shapes they replaced were circles, triangles
@@ -109,7 +109,7 @@ def _waiting_chart_html(job_index: int) -> str:
 
     # Drawn in pencil and then traced, a page of a real person takes twice as
     # long, so it is measured against its own kind on an axis twice the length.
-    traced = bool(st.session_state.get("generation_people"))
+    traced = bool(st.session_state.generation_people)
     step = TRACED_BUCKET_SECONDS if traced else BUCKET_SECONDS
     durations = recent_durations(load_timings(), traced=traced)
     counts = histogram(durations, bucket_seconds=step)
@@ -174,136 +174,127 @@ def _waiting_chart_html(job_index: int) -> str:
 def render_waiting() -> None:
     use_style("waiting")
     render_nav_arrows(where="generate")
-    st.markdown(logo_html("compact", centred=True), unsafe_allow_html=True)
-    st.markdown(
-        '<div class="drawing-title">Drawing your Doodle…</div>', unsafe_allow_html=True
-    )
-    st.markdown(_craft_tools_html(), unsafe_allow_html=True)
-    safe_idea = html.escape(str(st.session_state.get("generation_idea", "")))
-    st.markdown('<div class="drawing-label">Now drawing</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="drawing-idea">{safe_idea}</div>', unsafe_allow_html=True)
+    idea = html.escape(st.session_state.generation_idea)
+    for markup in (
+        logo_html("compact", centred=True),
+        '<div class="drawing-title">Drawing your Doodle…</div>',
+        _craft_tools_html(),
+        '<div class="drawing-label">Now drawing</div>',
+        f'<div class="drawing-idea">{idea}</div>',
+    ):
+        st.markdown(markup, unsafe_allow_html=True)
 
-    is_demo = st.session_state.get("quick_mode") == "demo"
-
-    if not is_demo:
-        # Drawn one picture per script run rather than the whole batch in one
-        # blocking call, so the page comes back to life between pictures with
-        # a live count and a way to stop the rest — see plan_drawing
-        # and draw_next_picture.
-        jobs = st.session_state.get("generation_jobs") or []
-        done = len(st.session_state.get("generation_collected") or [])
-        total = len(jobs) if jobs else pictures_wanted()
-        now = min(done + 1, total)
-        progress = f"Drawing {now} of {total}"
-        if (
-            st.session_state.get("generation_pairing")
-            if jobs
-            else wants_grown_up_versions(quick_drawing_options(load_settings()))
-        ):
-            whose = "the children’s page" if now % 2 else "its grown-up version"
-            progress += f": scene {(now + 1) // 2}, {whose}"
-        st.markdown(
-            f'<div class="drawing-progress">{progress}</div>',
-            unsafe_allow_html=True,
-        )
-        # Held empty until the picture call is about to start. The chart's
-        # clock runs in the browser from the moment it appears, and the times
-        # it compares against cover the picture call alone; drawn here, it
-        # also counted the first picture's planning call, which once took a
-        # minute and sent the chart off its end on a normal drawing.
-        chart_slot = st.empty()
-        waiting_provider_id = active_provider_id()
-        waiting_spec = get_provider(waiting_provider_id)
-        waiting_model = model_for(waiting_provider_id, waiting_spec, load_settings())
-        st.caption(f"Drawing with {waiting_spec.label} · {waiting_model}")
-        # Tucked behind a question mark rather than printed. It answers a
-        # question a parent asks once and then knows the answer to for good,
-        # and until they ask it, it is four lines of grey between the child's
-        # own sentence and the button.
-        with st.popover("", type="tertiary", icon=":material/help:", width="content"):
-            st.markdown(
-                "**If you stop now**\n\nA picture already sent to be drawn "
-                "finishes and is charged regardless. Stopping only cancels the "
-                "ones after it, and takes you straight to whatever is already "
-                "drawn."
-            )
-        if st.button(
-            "Stop drawing",
-            key="stop_drawing",
-            width="stretch",
-            icon=":material/stop_circle:",
-        ):
-            st.session_state.generation_stop_requested = True
-        # A plain flag rather than reading the button's own return value a
-        # run later: a request already sent for the picture in flight keeps
-        # running to completion regardless, so the moment that matters is
-        # checked here, before the next one is ever started, not only on
-        # the one run that happens to see the click itself.
-        if st.session_state.get("generation_stop_requested"):
+    is_sample = st.session_state.quick_mode == "demo"
+    if not is_sample:
+        chart_slot = _render_progress()
+        # Checked here, before the next picture is started, rather than only on
+        # the run that sees the click: the request already sent keeps going.
+        if st.session_state.generation_stop_requested:
             stop_drawing()
             st.rerun()
-            return
-
     try:
-        idea = idea_being_drawn()
-        if is_demo:
-            # No elapsed clock: this reads a picture off the disk.
-            with st.spinner("Opening the sample picture…"):
-                draw_sample(idea)
-            st.session_state.screen = "result"
+        if is_sample:
+            _open_sample()
         else:
-            if not st.session_state.get("generation_jobs"):
-                # Its own spinner because planning several alternatives makes a
-                # text-model call of its own, and it happens before the drawing
-                # spinner exists — so the first thing a parent waited through
-                # was the only part of the screen with nothing moving on it.
-                with st.spinner("Working out what to draw…", show_time=True):
-                    plan_drawing(idea)
-            jobs = st.session_state.generation_jobs
-            job_index = len(st.session_state.generation_collected)
-            chart_slot.markdown(_waiting_chart_html(job_index), unsafe_allow_html=True)
-            # show_time is Streamlit's own elapsed counter, driven by the
-            # browser's clock rather than by Python, so it keeps ticking for
-            # the whole blocked call. The screen rebuilds between pictures, so
-            # it reads this picture rather than the batch.
-            try:
-                with st.spinner("Drawing the lines…", show_time=True):
-                    artwork = draw_next_picture(job_index)
-            except (GeneratorError, ValueError) as exc:
-                if not jobs[job_index].get("pair_partner"):
-                    raise
-                # Its scene is already drawn, and the scenes after it do not
-                # depend on it, so one refusal must not cost the rest.
-                artwork = None
-                model_watch.record_problem(
-                    "grown-up",
-                    f"The grown-up version of scene {job_index // 2 + 1} could not "
-                    "be drawn.",
-                    exc,
-                    active_provider_id(),
-                )
-            st.session_state.generation_collected = [
-                *st.session_state.generation_collected,
-                artwork,
-            ]
-            if len(st.session_state.generation_collected) >= len(jobs):
-                finish_drawing()
-    except GeneratorError as exc:
-        if not is_demo and keep_partial_batch_progress(str(exc)):
-            st.rerun()
-            return
-        if not is_demo:
+            _draw_one(chart_slot)
+    except (GeneratorError, ValueError) as exc:
+        if not keep_partial_batch_progress(str(exc)):
             clear_plan()
-        route_generation_failure(exc)
-        st.rerun()
-        return
-    except ValueError as exc:
-        if not is_demo and keep_partial_batch_progress(str(exc)):
-            st.rerun()
-            return
-        if not is_demo:
-            clear_plan()
-        route_generation_value_error(exc)
-        st.rerun()
-        return
+            if isinstance(exc, GeneratorError):
+                route_generation_failure(exc)
+            else:
+                route_generation_value_error(exc)
     st.rerun()
+
+
+def _render_progress() -> DeltaGenerator:
+    """Which picture this is, and how to stop. Returns where the chart goes.
+
+    One picture is drawn on each run of the script rather than the whole batch
+    in one blocking call, so the page comes back to life between them.
+    """
+
+    jobs = st.session_state.generation_jobs
+    done = len(st.session_state.generation_collected)
+    total = len(jobs) if jobs else pictures_wanted()
+    now = min(done + 1, total)
+    progress = f"Drawing {now} of {total}"
+    if (
+        st.session_state.generation_pairing
+        if jobs
+        else wants_grown_up_versions(quick_drawing_options(load_settings()))
+    ):
+        whose = "the children’s page" if now % 2 else "its grown-up version"
+        progress += f": scene {(now + 1) // 2}, {whose}"
+    st.markdown(
+        f'<div class="drawing-progress">{progress}</div>', unsafe_allow_html=True
+    )
+    # Held empty until the picture call is about to start. The chart's clock
+    # runs in the browser from the moment it appears, and the times it compares
+    # against cover the picture call alone.
+    chart_slot = st.empty()
+    service = service_in_use()
+    model = model_for(service.id, service.spec, load_settings())
+    st.caption(f"Drawing with {service.spec.label} · {model}")
+    # Behind a question mark rather than printed: a parent asks it once, and
+    # until then it is four lines of grey under the child's own sentence.
+    with st.popover("", type="tertiary", icon=":material/help:", width="content"):
+        st.markdown(
+            "**If you stop now**\n\nA picture already sent to be drawn "
+            "finishes and is charged regardless. Stopping only cancels the "
+            "ones after it, and takes you straight to whatever is already "
+            "drawn."
+        )
+    if st.button(
+        "Stop drawing",
+        key="stop_drawing",
+        width="stretch",
+        icon=":material/stop_circle:",
+    ):
+        st.session_state.generation_stop_requested = True
+    return chart_slot
+
+
+def _open_sample() -> None:
+    idea = idea_being_drawn()
+    # No elapsed clock: this reads a picture off the disk.
+    with st.spinner("Opening the sample picture…"):
+        draw_sample(idea)
+    st.session_state.screen = "result"
+
+
+def _draw_one(chart_slot: DeltaGenerator) -> None:
+    """Draw the next picture of the batch, planning it first if need be."""
+
+    idea = idea_being_drawn()
+    if not st.session_state.generation_jobs:
+        # Its own spinner, because planning several alternatives makes a call
+        # to the text model before the drawing spinner exists.
+        with st.spinner("Working out what to draw…", show_time=True):
+            plan_drawing(idea)
+    jobs = st.session_state.generation_jobs
+    job_index = len(st.session_state.generation_collected)
+    chart_slot.markdown(_waiting_chart_html(job_index), unsafe_allow_html=True)
+    try:
+        # show_time counts in the browser, so it keeps ticking through the
+        # whole blocked call.
+        with st.spinner("Drawing the lines…", show_time=True):
+            artwork = draw_next_picture(job_index)
+    except (GeneratorError, ValueError) as exc:
+        if not jobs[job_index].get("pair_partner"):
+            raise
+        # Its scene is already drawn, and the scenes after it do not depend on
+        # it, so one refusal must not cost the rest.
+        artwork = None
+        model_watch.record_problem(
+            "grown-up",
+            f"The grown-up version of scene {job_index // 2 + 1} could not be drawn.",
+            exc,
+            active_provider_id(),
+        )
+    st.session_state.generation_collected = [
+        *st.session_state.generation_collected,
+        artwork,
+    ]
+    if len(st.session_state.generation_collected) >= len(jobs):
+        finish_drawing()

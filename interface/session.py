@@ -67,6 +67,7 @@ def initialise_state() -> None:
         # would silently lose every tick.
         "chosen_characters": [],
         "pending_character_delete": "",
+        "portrait_choices": None,
         "quick_processed": None,
         "quick_pdf": None,
         "pair_raw": None,
@@ -85,8 +86,6 @@ def initialise_state() -> None:
         "connect_return": "generate",
         "connect_replace": False,
         "connection_error": None,
-        "pending_remember_key": True,
-        "pending_provider": "",
         "quick_mode": "ai",
         "generation_nonce": 0,
         # A batch in progress on the generate screen: which pictures remain
@@ -96,8 +95,10 @@ def initialise_state() -> None:
         # one left over from an earlier idea.
         "generation_jobs": [],
         "generation_collected": [],
-        "generation_uses_references": False,
         "generation_references": (),
+        "generation_people": (),
+        "generation_draft": None,
+        "generation_seconds": [],
         "generation_chosen_ids": [],
         "generation_pairing": False,
         "generation_random_seed_base": 0,
@@ -140,10 +141,6 @@ def initialise_state() -> None:
     for key, value in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = value
-
-    # Upgrade sessions created by the earlier boolean-based prototype.
-    if st.session_state.get("studio_open") and st.session_state.get("screen") == "home":
-        st.session_state.screen = "studio"
 
 
 def open_finished_artwork_in_studio() -> None:
