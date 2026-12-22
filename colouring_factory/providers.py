@@ -20,10 +20,8 @@ class ProviderSpec:
     description: str
     billing_note: str
     text_model: str = ""
-    # Tried in turn when the one above has been withdrawn. OpenAI switched
-    # gpt-5-mini off in late 2026 and every step that reads a photo or plans a
-    # scene failed from then on without a word, because each is allowed to.
-    spare_text_models: tuple[str, ...] = ()
+    # Tried in order once text_model has been withdrawn (see model_watch.py).
+    text_backups: tuple[str, ...] = ()
     supports_seed: bool = False
     # Kept per provider rather than branched on in the interface, where a
     # two-way if/else silently gave Gemini users Recraft's instructions.
@@ -57,23 +55,21 @@ PROVIDERS: dict[str, ProviderSpec] = {
         key_url="https://platform.openai.com/settings/organization/api-keys",
         billing_url="https://platform.openai.com/settings/organization/billing/overview",
         docs_url="https://developers.openai.com/api/docs/guides/image-generation",
-        # OpenAI has deprecated gpt-image-2. Given the same photos and words on
-        # 21 December 2026, Sunburst drew a visibly closer likeness in 42
-        # seconds against 101. A saved choice of gpt-image-2 falls back to it.
-        default_model="gpt-image-2.6-sunburst",
-        models=(
-            "gpt-image-2.6-sunburst",
-            "gpt-image-2.6-flare",
-            "gpt-image-2.5-sunburst",
-        ),
+        default_model="gpt-image-2",
+        # gpt-image-2 ends on 10 February 2027; OpenAI names the 2.6 pair as its
+        # replacements. The 1.5 and mini that were here went on 1 December 2026.
+        models=("gpt-image-2", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"),
         portrait_size="1024x1536",
         square_size="1024x1024",
         landscape_size="1536x1024",
         key_placeholder="sk-proj-…",
         description="Best prompt-following and the simplest starting point.",
         billing_note="ChatGPT and the API are billed separately. API billing must be enabled.",
-        text_model="gpt-6.2-sol",
-        spare_text_models=("gpt-6.1-terra", "gpt-5.4-mini"),
+        # OpenAI shut gpt-5-mini down on 11 December 2026 and named this as its
+        # replacement. Nearly every use of it falls back quietly, so word lists,
+        # titles, scene ideas and photo descriptions all got worse unannounced.
+        text_model="gpt-6.1-terra",
+        text_backups=("gpt-6-luna",),
         supports_seed=False,
         setup_hint=(
             "On the OpenAI page, create a new secret key, name it Doodle, and copy it "

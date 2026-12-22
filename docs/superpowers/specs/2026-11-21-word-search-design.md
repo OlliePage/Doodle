@@ -60,8 +60,17 @@ the difficulty panel as one-tap choices and can be deleted.
 **Picture clues.** One small line drawing per word is drawn by the active image
 model, using the provider's cheapest quality setting. The prompt asks for a
 single object, centred, with bold outlines and no background, so it prints
-as a colourable icon. Pictures are cached on disk by word and model, so CAT is
-paid for once. A sheet can be made with `Pictures beside the words` switched
+as a colourable icon. Pictures are cached on disk by meaning and model, so CAT is
+paid for once.
+
+What each word means is worked out first, from the whole list (added 2026-12-21,
+after MUMMY beside DADDY was drawn as an Egyptian mummy). The text model is shown
+every word together, the topic and the names of the saved characters, and gives
+back what to draw: a word with one meaning as itself, any other as a phrase such
+as "smiling mother" or "cricket bat". The answer is saved with the sheet, so
+another grid or a reprint neither asks nor draws again. A sheet from before this
+is put right once, when it is next opened. If the meanings cannot be worked out
+the result screen says so. A sheet can be made with `Pictures beside the words` switched
 off, which is instant and free.
 
 **Result screen.** The result screen shows a preview of the sheet. It also has:

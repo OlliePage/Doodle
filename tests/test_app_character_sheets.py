@@ -479,7 +479,9 @@ def test_a_check_that_failed_says_so(monkeypatch) -> None:
     at = _upload(_open("characters"), "good.png")
 
     assert not at.exception
-    assert "could not check for sunglasses" in _all_words(at)
+    words = _all_words(at)
+    assert words.count("could not check for sunglasses") == 1
+    assert "Doodle could not reach OpenAI." in words
 
 
 @pytest.mark.parametrize(
@@ -506,3 +508,19 @@ def test_it_says_whether_the_photos_or_the_drawing_is_at_fault(
     result = _draw_scene([aria.id])
     assert not result.exception
     assert blame in _all_words(result) and other not in _all_words(result)
+
+
+def test_a_missing_expression_sheet_is_said_not_hidden(monkeypatch, calls) -> None:
+    draw = generators.refine_with_provider
+
+    def no_expressions(**kwargs):
+        if kwargs["reference_images"][0] == _picture(201):
+            raise GeneratorError("Busy.", code="rate_limit")
+        return draw(**kwargs)
+
+    monkeypatch.setattr(generators, "refine_with_provider", no_expressions)
+    at = _add_aria(_open("characters"), "good.png")
+
+    assert not at.exception
+    assert "Aria's six expressions were not drawn" in _all_words(at)
+    assert at.button(key="pick_portrait_0")

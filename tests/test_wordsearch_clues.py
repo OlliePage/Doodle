@@ -49,3 +49,27 @@ def test_one_failure_gives_none_and_the_rest_still_draw(requests):
     result = wordsearch_clues.clue_pictures(["cat", "broken", "dog"], **KWARGS)
     assert result["broken"] is None
     assert result["cat"] and result["dog"]
+
+
+def test_a_picture_is_drawn_and_kept_by_meaning_not_by_spelling(requests):
+    family = {"mummy": "smiling mother"}
+    egypt = {"mummy": "ancient Egyptian wrapped in bandages"}
+
+    wordsearch_clues.clue_pictures(["mummy"], meanings=family, **KWARGS)
+    wordsearch_clues.clue_pictures(["mummy"], meanings=egypt, **KWARGS)
+    wordsearch_clues.clue_pictures(["mummy"], meanings=family, **KWARGS)
+
+    # Two meanings, two pictures; the third sheet reuses the first.
+    prompts = [r["prompts"][0] for r in requests]
+    assert len(prompts) == 2
+    assert "smiling mother" in prompts[0] and "mummy" not in prompts[0]
+    assert "bandages" in prompts[1]
+
+
+def test_two_words_with_one_meaning_share_one_picture(requests):
+    # Drawn at the same time, so without care both would be paid for.
+    result = wordsearch_clues.clue_pictures(
+        ["mummy", "mother"], meanings={"mummy": "mother"}, **KWARGS
+    )
+    assert result["mummy"] == result["mother"]
+    assert len(requests) == 1

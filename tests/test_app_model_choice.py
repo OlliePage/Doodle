@@ -100,14 +100,14 @@ def test_drawing_again_with_another_model_uses_it_and_keeps_it(monkeypatch) -> N
     )
 
     at = _result_screen({"source": "OpenAI", "model": "gpt-image-2"})
-    at.selectbox(key="redraw_model").set_value("gpt-image-2.5-sunburst")
+    at.selectbox(key="redraw_model").set_value("gpt-image-2.6-sunburst")
     at = at.button(key="redraw_with_model").click().run()
 
     assert not at.exception
-    assert seen_models and set(seen_models) == {"gpt-image-2.5-sunburst"}
+    assert seen_models and set(seen_models) == {"gpt-image-2.6-sunburst"}
     assert at.session_state["screen"] == "result"
-    assert "Drawn with OpenAI · gpt-image-2.5-sunburst" in _captions(at)
-    assert load_settings()["openai_model"] == "gpt-image-2.5-sunburst"
+    assert "Drawn with OpenAI · gpt-image-2.6-sunburst" in _captions(at)
+    assert load_settings()["openai_model"] == "gpt-image-2.6-sunburst"
 
 
 def test_history_cards_name_the_model() -> None:

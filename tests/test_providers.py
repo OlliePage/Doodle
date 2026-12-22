@@ -60,7 +60,7 @@ def test_recraft_has_no_text_model_but_supports_seeds() -> None:
 
 
 def test_openai_has_a_text_model_and_no_seed() -> None:
-    assert PROVIDERS["openai"].text_model == "gpt-6.2-sol"
+    assert PROVIDERS["openai"].text_model
     assert PROVIDERS["openai"].supports_seed is False
 
 

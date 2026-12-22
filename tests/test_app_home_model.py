@@ -36,7 +36,7 @@ def test_the_homepage_names_the_model_in_use() -> None:
 
     assert not at.exception
     labels = [popover.proto.popover.label for popover in at.get("popover")]
-    assert "gpt-image-2.6-sunburst" in labels
+    assert "gpt-image-2" in labels
 
 
 def test_choosing_a_model_on_the_homepage_is_what_the_next_drawing_uses() -> None:

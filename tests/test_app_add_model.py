@@ -63,7 +63,7 @@ def test_an_added_model_can_be_removed_and_the_default_returns() -> None:
     assert not at.exception
     settings = load_settings()
     assert settings["openai_added_models"] == []
-    assert _model_picker(at).value == "gpt-image-2.6-sunburst"
+    assert _model_picker(at).value == "gpt-image-2"
     assert "gpt-image-9" not in _model_picker(at).options
 
 
@@ -71,14 +71,14 @@ def test_asking_the_provider_offers_only_models_doodle_lacks(monkeypatch) -> Non
     monkeypatch.setattr(
         generators,
         "list_image_models",
-        lambda provider_id, api_key: ["gpt-image-2.6-flare", "gpt-image-3"],
+        lambda provider_id, api_key: ["gpt-image-1.5", "gpt-image-2", "gpt-image-3"],
     )
     at = _studio()
     at = at.sidebar.button(key="find_models").click().run()
 
     labels = [button.label for button in at.sidebar.button]
     assert "Add gpt-image-3" in labels
-    assert "Add gpt-image-2.6-flare" not in labels
+    assert "Add gpt-image-2" not in labels
 
     at = at.sidebar.button(key="add_found_gpt-image-3").click().run()
     assert not at.exception

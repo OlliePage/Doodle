@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from io import BytesIO
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -93,6 +93,17 @@ def _normalise_error(
     )
     raw = " ".join(part for part in (details, str(exc)) if part).lower()
 
+    # OpenAI answers a withdrawn model with 404 and "model_not_found". The same
+    # words on a 403 mean this key may not use it, which is a different fix.
+    if (status == 404 and "model" in raw) or (
+        "model_not_found" in raw and status != 403
+    ):
+        return GeneratorError(
+            f"{provider} no longer offers the model Doodle asked for.",
+            provider=provider,
+            code="model_gone",
+            status_code=status,
+        )
     # Google documents 401 for a rejected key but returns 400 with "API key not
     # valid" for a malformed one, so the wording is matched as well as the code.
     if status == 401 or any(
@@ -197,29 +208,6 @@ def _normalise_error(
     )
 
 
-def _model_withdrawn(exc: Exception) -> bool:
-    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    words = str(exc).lower()
-    return status == 404 or "deprecated" in words or "model_not_found" in words
-
-
-def ask_text_model(spec: Any, ask: Callable[[str], str]) -> str:
-    """Put one question to a provider's text model, or to its first stand-in
-    still in service when that model has been withdrawn."""
-
-    for model in (spec.text_model, *spec.spare_text_models):
-        try:
-            return ask(model)
-        except Exception as exc:
-            if not _model_withdrawn(exc):
-                raise
-    raise GeneratorError(
-        f"{spec.label} has withdrawn every text model this version of Doodle knows.",
-        provider=spec.label,
-        code="no_text_model",
-    )
-
-
 def _check_prompts(prompts: Sequence[str]) -> None:
     if not 1 <= len(prompts) <= 4:
         raise GeneratorError("Between one and four pictures can be drawn at once.")
@@ -253,7 +241,7 @@ def generate_with_openai(
     *,
     api_key: str,
     prompts: Sequence[str],
-    model: str = "gpt-image-2.6-sunburst",
+    model: str = "gpt-image-2",
     size: str = "1024x1536",
     quality: str = "low",
 ) -> list[GeneratedArtwork]:
@@ -574,7 +562,7 @@ def refine_with_openai(
     image_bytes: bytes | None = None,
     reference_images: Sequence[bytes] = (),
     prompt: str,
-    model: str = "gpt-image-2.6-sunburst",
+    model: str = "gpt-image-2",
     size: str = "1024x1536",
     quality: str = "medium",
     closeness: float = 0.85,
@@ -968,6 +956,32 @@ def refine_with_provider(
                 status_code=error.status_code,
             ) from error
         raise
+
+
+def model_end_dates(api_key: str, *, timeout: float) -> dict[str, dict[str, Any]]:
+    """When OpenAI will shut down each model this key can use, if it has said.
+
+    The list costs nothing to read. `shutdown_date` is null until an end is
+    announced, at least three months ahead for drawing models.
+    """
+
+    request = Request(
+        "https://api.openai.com/v1/models",
+        headers={"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            listed = json.loads(response.read().decode("utf-8"))["data"]
+        return {
+            str(item["id"]): {
+                "ends": item.get("shutdown_date"),
+                "created": int(item.get("created") or 0),
+            }
+            for item in listed
+        }
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise _normalise_error("OpenAI", exc) from exc
 
 
 def list_image_models(provider_id: str, api_key: str) -> list[str]:

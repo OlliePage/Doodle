@@ -10,7 +10,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from io import BytesIO
 from typing import NamedTuple
 from urllib.parse import parse_qs
@@ -69,7 +69,7 @@ from colouring_factory.generators import (
     list_image_models,
     refine_with_provider,
 )
-from colouring_factory import history
+from colouring_factory import history, model_watch
 from colouring_factory.navigation import DETOURS, Trail, place_from_address
 from colouring_factory.guidance import guidance_for
 from colouring_factory.wordsearch import (
@@ -82,7 +82,11 @@ from colouring_factory.wordsearch import (
 )
 from colouring_factory.wordsearch_clues import clue_pictures
 from colouring_factory.wordsearch_pdf import create_wordsearch_pdf, preview_png
-from colouring_factory.wordsearch_words import title_for_sheet, words_for_topic
+from colouring_factory.wordsearch_words import (
+    meanings_for_sheet,
+    title_for_sheet,
+    words_for_topic,
+)
 from colouring_factory.timings import (
     BUCKET_COUNT,
     BUCKET_SECONDS,
@@ -521,6 +525,10 @@ def _initialise_state() -> None:
         "nav_script": None,
         "nav_count": 0,
         "nav_session": uuid.uuid4().hex[:6],
+        # Faults from this moment on belong to what is on screen now; see
+        # _new_problems. Moved on each time something new is started.
+        "problems_from": model_watch.now(),
+        "models_checked": None,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -659,6 +667,142 @@ def _render_home_model_picker() -> None:
                 f"{spec.label} is not connected yet. Open Doodle Studio to connect it."
             )
         _render_model_manager(provider_id, spec, api_key, model, boxed=False)
+
+
+def _forget_shown_problems() -> None:
+    st.session_state.problems_from = model_watch.now()
+
+
+def _new_problems() -> list[dict[str, str]]:
+    """What went wrong while making the thing now on screen, once each."""
+
+    found = model_watch.problems(since=st.session_state.problems_from)
+    return list({(p["what"], p["why"]): p for p in found}.values())
+
+
+def _because(feature: str) -> str:
+    """The reason to end a screen's own warning with, when one is known."""
+
+    reasons = [p["why"] for p in _new_problems() if p["feature"] == feature]
+    return f" {reasons[-1]}" if reasons else ""
+
+
+def _render_new_problems(*, already_said: tuple[str, ...] = ()) -> None:
+    lines = [
+        f"{p['what']} {p['why']}"
+        for p in _new_problems()
+        if p["feature"] not in already_said
+    ]
+    if lines:
+        st.warning("\n\n".join(lines), icon=":material/info:")
+
+
+def _in_words(day: date) -> str:
+    return f"{day.day} {day:%B %Y}"
+
+
+def _render_model_notice() -> None:
+    """Say when a model Doodle uses is going, or has gone.
+
+    Drawn last, because once a day it asks the provider first, and everything
+    above is already on screen and usable by then.
+    """
+
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    if not api_key:
+        return
+    if st.session_state.models_checked != date.today():
+        st.session_state.models_checked = date.today()
+        model_watch.refresh(provider_id, api_key)
+
+    settings = load_settings()
+    model = _model_for(provider_id, spec, settings)
+    drawing = model_watch.standing(provider_id, model)
+    if drawing.gone or drawing.ends:
+        if drawing.gone:
+            said = (
+                f"{spec.label} has withdrawn {model}, so Doodle cannot draw until "
+                "you choose another model."
+            )
+        else:
+            left = {0: "today", 1: "tomorrow"}.get(
+                drawing.days_left, f"{drawing.days_left} days from now"
+            )
+            said = (
+                f"{spec.label} will switch off {model}, which draws your pictures, "
+                f"on {_in_words(drawing.ends)}, {left}. Choose a newer one and "
+                "Doodle will use it from your next picture."
+            )
+        st.warning(said, icon=":material/event_busy:")
+        newer = model_watch.replacements(provider_id, model)
+        for column, name in zip(st.columns(max(len(newer), 1)), newer):
+            column.button(
+                f"Draw with {name}",
+                key=f"model_switch_{name}",
+                on_click=_add_model,
+                args=(provider_id, name),
+                width="stretch",
+            )
+
+    writer = spec.text_model
+    if not writer:
+        return
+    in_use = model_watch.text_model_in_use(spec)
+    writing = model_watch.standing(provider_id, writer)
+    if model_watch.standing(provider_id, in_use).gone:
+        st.warning(
+            f"{spec.label} has withdrawn every model Doodle writes with. Titles, word "
+            "lists and descriptions will be plain until Doodle is updated.",
+            icon=":material/event_busy:",
+        )
+    elif in_use != writer and settings.get("text_backup_noted") != in_use:
+        st.info(
+            f"{spec.label} has withdrawn {writer}, which wrote titles, word lists and "
+            f"descriptions. Doodle now uses {in_use} for them.",
+            icon=":material/swap_horiz:",
+        )
+        st.button(
+            "Hide this message",
+            key="model_text_noted",
+            on_click=_note_text_backup,
+            args=(in_use,),
+        )
+    elif writing.ends and not writing.gone:
+        st.info(
+            f"{spec.label} will switch off {writer}, which writes titles, word lists "
+            f"and descriptions, on {_in_words(writing.ends)}. Doodle will change to "
+            f"{spec.text_backups[0]} by itself."
+            if spec.text_backups
+            else f"{spec.label} will switch off {writer}, which writes titles, word "
+            f"lists and descriptions, on {_in_words(writing.ends)}.",
+            icon=":material/event_busy:",
+        )
+
+
+def _note_text_backup(model: str) -> None:
+    settings = load_settings()
+    settings["text_backup_noted"] = model
+    save_settings(settings)
+
+
+def _render_problem_record(provider_id: str, spec) -> None:
+    """The look-back: what Doodle did without, newest first."""
+
+    with st.expander("Recent problems"):
+        kept = model_watch.problems()[-10:]
+        if not kept:
+            st.caption("Nothing has gone wrong yet.")
+        for problem in reversed(kept):
+            when = datetime.fromisoformat(problem["at"]).astimezone()
+            st.markdown(f"{problem['what']} {problem['why']}")
+            st.caption(f"{_in_words(when.date())}, {when:%H:%M}")
+        checked = model_watch.checked_on(provider_id)
+        if checked:
+            st.caption(
+                f"{spec.label}'s end dates were last read on {_in_words(checked)}."
+            )
 
 
 def _find_new_models(provider_id: str, api_key: str) -> None:
@@ -905,8 +1049,14 @@ def _describe_dropped_picture() -> None:
                 provider_id=_active_provider_id(),
                 api_key=api_key,
             )
-        except (GeneratorError, ValueError):
+        except (GeneratorError, ValueError) as exc:
             described = ""
+            model_watch.record_problem(
+                "picture",
+                "Your picture was not described to the artist, only attached.",
+                exc,
+                _active_provider_id(),
+            )
         # Written inside the spinner, before its context closes. Streamlit
         # raises a queued rerun at the next element call, and the parent has
         # had the thumbnail and the Draw it button in front of them for the
@@ -970,6 +1120,7 @@ def _submit_home_prompt() -> None:
         prompt = _dropped_picture_idea()
     if not prompt:
         return
+    _forget_shown_problems()
     st.session_state.generation_idea = prompt
     st.session_state.home_error = ""
     st.session_state.home_error_code = ""
@@ -1014,6 +1165,7 @@ def _clear_current_doodle() -> None:
 
 
 def _start_new_doodle() -> None:
+    _forget_shown_problems()
     st.session_state.screen = "home"
     st.session_state.home_prompt = ""
     st.session_state.home_error = ""
@@ -1341,6 +1493,28 @@ def _set_out_word_sheet(sheet: dict, orientation: str) -> None:
     )
 
 
+def _word_meanings(words: list[tuple[str, str]], topic: str) -> dict[str, str] | None:
+    """What each word means on this sheet, or None if that is not known."""
+
+    provider_id = _active_provider_id()
+    api_key, _source = _provider_key(provider_id)
+    shown = [display for display, _letters in words]
+    # Only the characters on this sheet: a child's description has no business
+    # in a question about pyramids.
+    on_the_sheet = {word.strip().lower() for word in shown}
+    return meanings_for_sheet(
+        shown,
+        topic=topic,
+        people=[
+            f"{c.name} ({c.kind}). {c.appearance} {character_brief(c)}".strip()
+            for c in list_characters()
+            if c.name.strip().lower() in on_the_sheet
+        ],
+        provider_id=provider_id,
+        api_key=api_key,
+    )
+
+
 def _build_word_sheet(
     words: list[tuple[str, str]],
     settings_dict: dict,
@@ -1348,6 +1522,7 @@ def _build_word_sheet(
     title: str,
     pictures: bool,
     left_out: list[tuple[str, str]],
+    meanings: dict[str, str] | None,
 ) -> dict:
     """Everything the result screen shows, built from its ingredients.
 
@@ -1366,6 +1541,7 @@ def _build_word_sheet(
     if pictures and puzzle.placements:
         clues = clue_pictures(
             [p.word for p in puzzle.placements],
+            meanings=meanings,
             provider_id=provider_id,
             model=model,
             api_key=api_key,
@@ -1376,6 +1552,7 @@ def _build_word_sheet(
         "seed": seed,
         "title": title,
         "pictures": pictures,
+        "meanings": meanings,
         "model": model,
         "puzzle": puzzle,
         "clues": clues,
@@ -1389,7 +1566,7 @@ def _build_word_sheet(
 
 
 def _word_sheet_metadata(sheet: dict) -> dict:
-    return {
+    metadata = {
         "kind": "wordsearch",
         "source": "Word search",
         "model": sheet["model"] if sheet["pictures"] else "",
@@ -1399,6 +1576,10 @@ def _word_sheet_metadata(sheet: dict) -> dict:
         "seed": sheet["seed"],
         "pictures": sheet["pictures"],
     }
+    # Left out when unknown, so that opening the sheet later asks again.
+    if sheet["meanings"] is not None:
+        metadata["meanings"] = sheet["meanings"]
+    return metadata
 
 
 def _adopt_word_sheet(sheet: dict) -> None:
@@ -1420,21 +1601,46 @@ def _adopt_word_sheet(sheet: dict) -> None:
 
 def _open_word_search(item_id: str, loaded: dict) -> bool:
     metadata = loaded.get("metadata", {})
+    title = str(loaded.get("title", "Find these words"))
     try:
-        sheet = _build_word_sheet(
-            [tuple(w) for w in metadata["words"]],
-            metadata["settings"],
-            int(metadata["seed"]),
-            str(loaded.get("title", "Find these words")),
-            bool(metadata.get("pictures", True)),
-            [],
-        )
+        words = [tuple(w) for w in metadata["words"]]
+        pictures = bool(metadata.get("pictures", True))
+        meanings = metadata.get("meanings")
+        # Sheets made before 21 December 2026 have pictures drawn from the word
+        # alone, so they are put right, once, when they are next opened.
+        newly_known = False
+        if pictures and meanings is None:
+            with st.spinner("Checking what the words mean..."):
+                meanings = _word_meanings(words, title)
+            newly_known = meanings is not None
+        with st.spinner("Setting out the word search..."):
+            sheet = _build_word_sheet(
+                words,
+                metadata["settings"],
+                int(metadata["seed"]),
+                title,
+                pictures,
+                [],
+                meanings,
+            )
     except (KeyError, TypeError, ValueError, GeneratorError):
         return False
+    page = loaded["raw"]
+    if newly_known:
+        metadata = {**metadata, "meanings": meanings, "old_page": True}
+    # The old page stands until every picture is there, and opening it again has
+    # another go. The meanings are kept meanwhile: asked for again they come back
+    # worded differently, and pictures already paid for would not match.
+    if metadata.get("old_page") and all(sheet["clues"].values()):
+        page = sheet["preview"]
+        metadata = {k: v for k, v in metadata.items() if k != "old_page"}
+        update_doodle(item_id, raw_image=page, processed_image=page, metadata=metadata)
+    elif newly_known:
+        update_doodle(item_id, metadata=metadata)
     _clear_current_doodle()
     st.session_state.ws_sheet = sheet
     _set_current_artwork(
-        loaded["raw"],
+        page,
         title=str(loaded.get("title", "")),
         metadata=metadata,
         doodle_id=item_id,
@@ -1449,6 +1655,7 @@ def _submit_word_search() -> None:
     prompt = str(st.session_state.get("home_prompt", "")).strip()
     if not prompt:
         return
+    _forget_shown_problems()
     st.session_state.generation_idea = prompt
     st.session_state.home_error = ""
     st.session_state.home_error_code = ""
@@ -1528,13 +1735,21 @@ def _submit_word_search() -> None:
             # A topic's words are interchangeable, so a word that will not fit
             # is simply left out and named on the result.
             seed = random.SystemRandom().randrange(1, 2**31)
-        with st.spinner("Thinking of a title..."):
-            title = title_for_sheet(
-                topic=parsed.topic if parsed.kind == "topic" else "",
+        topic = parsed.topic if parsed.kind == "topic" else ""
+        # Two questions to the same model, neither needing the other's answer.
+        with (
+            st.spinner("Thinking about the words..."),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            naming = pool.submit(
+                title_for_sheet,
+                topic=topic,
                 words=[display for display, _letters in words],
                 provider_id=provider_id,
                 api_key=api_key,
             )
+            meanings = _word_meanings(words, topic) if pictures else None
+            title = naming.result()
         spinner_text = (
             f"Drawing picture clues with {model}..."
             if pictures
@@ -1548,6 +1763,7 @@ def _submit_word_search() -> None:
                 title,
                 pictures,
                 left_out,
+                meanings,
             )
     except GeneratorError as exc:
         st.session_state.home_error = str(exc)
@@ -1590,12 +1806,16 @@ def _grow_word_search_grid(size: int) -> None:
 
 
 def _make_another_word_search() -> None:
+    _forget_shown_problems()
     sheet = st.session_state.ws_sheet
     seed = sheet["seed"]
     while seed == sheet["seed"]:
         seed = random.SystemRandom().randrange(1, 2**31)
     try:
         with st.spinner("Making another grid..."):
+            meanings = sheet["meanings"]
+            if sheet["pictures"] and meanings is None:
+                meanings = _word_meanings(sheet["words"], sheet["title"])
             fresh = _build_word_sheet(
                 sheet["words"],
                 sheet["settings"],
@@ -1603,6 +1823,7 @@ def _make_another_word_search() -> None:
                 sheet["title"],
                 sheet["pictures"],
                 sheet["left_out"],
+                meanings,
             )
     except (GeneratorError, ValueError) as exc:
         st.error(f"That word search could not be made: {exc}")
@@ -1668,9 +1889,22 @@ def _render_word_search_result() -> None:
         )
     if sheet["pictures_failed"]:
         st.warning(
-            "The pictures could not be drawn, so the sheet has the words only.",
+            "The pictures could not be drawn, so the sheet has the words only."
+            + _because("pictures"),
             icon=":material/info:",
         )
+    elif sheet["pictures"] and sheet["meanings"] is None:
+        st.warning(
+            "Doodle could not check what the words mean together, so a word with "
+            "two meanings may have the wrong picture. Make another to try again."
+            + _because("meanings"),
+            icon=":material/info:",
+        )
+    _render_new_problems(
+        already_said=("pictures", "meanings")
+        if sheet["pictures_failed"]
+        else ("meanings",)
+    )
     orientation = _word_search_orientation(load_settings())
     if sheet["orientation"] != orientation:
         _set_out_word_sheet(sheet, orientation)
@@ -2098,8 +2332,10 @@ def _render_homepage() -> None:
                 on_click=_grow_word_search_grid,
                 args=(fit_size,),
             )
+    _render_new_problems()
 
     _render_home_options()
+    _render_model_notice()
 
 
 @st.cache_data(show_spinner=False)
@@ -2950,6 +3186,7 @@ def _open_doodle(item_id: str) -> bool:
     version chain and pair the previous doodle had standing behind it.
     """
 
+    _forget_shown_problems()
     loaded = load_doodle(item_id)
     if loaded is None:
         return False
@@ -3247,6 +3484,12 @@ def _read_photos(
     return found
 
 
+_PHOTO_NOT_LOOKED_AT = (
+    "Doodle could not check for sunglasses, hands or anything else in the way, so "
+    "look for those yourself."
+)
+
+
 def _look_over(
     reads: list[tuple[PhotoCheck | None, bytes | None]],
 ) -> list[tuple[PhotoCheck | None, bytes | None]]:
@@ -3278,14 +3521,14 @@ def _look_over(
                     close_ups, provider_id=provider_id, api_key=api_key
                 )
         except (GeneratorError, ValueError) as exc:
-            looks[digest] = str(exc)
+            looks[digest] = None
+            model_watch.record_problem(
+                "photo look", _PHOTO_NOT_LOOKED_AT, exc, provider_id
+            )
     found = looks[digest]
-    if isinstance(found, str):
+    if found is None:
         # Never let a check that did not happen pass for one that found nothing.
-        st.caption(
-            f"Doodle could not check for sunglasses, hands or anything else in the "
-            f"way ({found}), so look for those yourself."
-        )
+        st.caption(f"{_PHOTO_NOT_LOOKED_AT}{_because('photo look')}")
         return reads
     checked = list(reads)
     for index, seen in zip(places, found):
@@ -3473,6 +3716,7 @@ def _face_close_ups_picker(uploads, *, key: str) -> tuple[bytes, ...]:
     ).hexdigest()
     found = st.session_state.get(f"{key}_found")
     if not found or found[0] != digest:
+        _forget_shown_problems()
         try:
             # The shrunk copies: a box is in fractions of its picture, so it
             # fits the full-size original just as well, and a 34 MB phone PNG
@@ -3483,12 +3727,13 @@ def _face_close_ups_picker(uploads, *, key: str) -> tuple[bytes, ...]:
                 api_key=api_key,
             )
         except (ValueError, GeneratorError) as exc:
-            # Said out loud. This failed quietly for weeks after its model was
-            # withdrawn, and all anybody saw was portraits getting worse.
             boxes = [None] * len(originals)
-            st.warning(
-                f"Doodle could not find their face in these photos ({exc}). They "
-                "will be used whole, which gives a weaker likeness."
+            model_watch.record_problem(
+                "close-ups",
+                "No close-up of the face was cut from the photos, so the portrait may "
+                "be less like them.",
+                exc,
+                provider_id,
             )
         found = (digest, tuple(boxes))
         st.session_state[f"{key}_found"] = found
@@ -3774,6 +4019,7 @@ def _draw_character_sheets(
     attempt, so what was right about it stays.
     """
 
+    _forget_shown_problems()
     provider_id = _active_provider_id()
     spec = get_provider(provider_id)
     api_key, _source = _provider_key(provider_id)
@@ -3807,9 +4053,16 @@ def _draw_character_sheets(
                     **shared,
                 ).image_bytes,
             )
-        except GeneratorError:
+        except GeneratorError as exc:
             # Scenes manage without it. The likeness is in the angles.
             sheets = (angles,)
+            model_watch.record_problem(
+                "expressions",
+                f"{name}'s six expressions were not drawn, so pictures will have to "
+                "guess how their face moves.",
+                exc,
+                provider_id,
+            )
 
     pending = {**pending, "sheets": sheets, "labels": []}
     with st.spinner(f"3 of 3: tracing {name}'s portraits…", show_time=True):
@@ -3973,6 +4226,7 @@ def _render_sheet_review(pending: dict) -> None:
     angles_col.image(sheets[0], width="stretch", caption="From four sides")
     if len(sheets) > 1:
         st.image(sheets[1], width="stretch", caption="Six expressions")
+    _render_new_problems()
     verdict = pending.get("verdict")
     if verdict is not None:
         message = _photos_or_drawing(name, good=verdict.strong, advice=verdict.advice)
@@ -4143,6 +4397,7 @@ def _open_character_portrait_as_doodle(character) -> None:
     added just now or weeks ago alike.
     """
 
+    _forget_shown_problems()
     portrait_bytes = load_character_image(character.id, portrait=True)
     concept = f"{character.name}, drawn by Doodle"
     # A portrait has no scene idea behind it, but "Draw this idea again" on
@@ -4610,13 +4865,20 @@ def _render_characters_screen() -> None:
                     api_key=api_key,
                     more_photos=draft_photos[1:],
                 )
-            except (ValueError, GeneratorError):
+            except (ValueError, GeneratorError) as exc:
+                model_watch.record_problem(
+                    "description",
+                    "The photo could not be described, so the description is blank.",
+                    exc,
+                    provider_id,
+                )
                 # Best-effort: a photo that cannot be described yet is not a
                 # reason to block the form. The text area below is still
                 # there, blank, for the parent to fill in by hand.
                 draft = ""
             st.session_state.character_appearance = draft
             st.session_state.character_appearance_draft_hash = photo_hash
+    _render_new_problems(already_said=("photo look",))
 
     name = st.text_input("Name", key="character_name")
     marks = st.text_area(
@@ -5446,8 +5708,14 @@ def _build_generation_plan(idea: str) -> None:
             st.session_state.dropped_picture_appearance = describe_appearance(
                 _dropped_picture(), provider_id=provider_id, api_key=api_key
             )
-        except (GeneratorError, ValueError):
+        except (GeneratorError, ValueError) as exc:
             st.session_state.dropped_picture_appearance = ""
+            model_watch.record_problem(
+                "picture",
+                "Your picture was not described to the artist, only attached.",
+                exc,
+                provider_id,
+            )
         st.session_state.dropped_picture_described = True
         if idea == DROPPED_PICTURE_IDEA:
             idea = _dropped_picture_idea()
@@ -6671,6 +6939,7 @@ def _redraw_with_chosen_model(provider_id: str) -> None:
     settings = load_settings()
     settings[f"{provider_id}_model"] = st.session_state.redraw_model
     save_settings(settings)
+    _forget_shown_problems()
     st.session_state.generation_nonce = (
         int(st.session_state.get("generation_nonce", 0)) + 1
     )
@@ -6768,6 +7037,7 @@ def _render_first_result() -> None:
     if st.session_state.get("generation_notice"):
         st.warning(st.session_state.generation_notice, icon=":material/info:")
         st.session_state.generation_notice = ""
+    _render_new_problems()
 
     processed = st.session_state.get("quick_processed")
     if not processed:
@@ -6812,6 +7082,7 @@ def _render_first_result() -> None:
         if st.button(
             "Draw this idea again", width="stretch", icon=":material/refresh:"
         ):
+            _forget_shown_problems()
             st.session_state.generation_nonce = (
                 int(st.session_state.get("generation_nonce", 0)) + 1
             )
@@ -7185,6 +7456,8 @@ with st.sidebar:
 
     _render_model_manager(studio_provider_id, studio_provider, api_key, model)
 
+    _render_problem_record(studio_provider_id, studio_provider)
+
     st.caption("Demo and upload modes work without a provider connection.")
 
     st.divider()
@@ -7272,6 +7545,7 @@ with create_tab:
             else:
                 try:
                     with _mark_in_flight("busy_studio_generate"):
+                        _forget_shown_problems()
                         with st.spinner("Planning the alternatives…"):
                             briefs = build_variation_briefs(
                                 idea,
@@ -7362,6 +7636,8 @@ with create_tab:
                 except ValueError as exc:
                     _show_guidance("missing_prompt", detail=str(exc))
 
+        # Below the drawing code, so a fault shows on the run that caused it.
+        _render_new_problems()
         if st.session_state.candidates:
             st.subheader("Choose a doodle")
             gallery = st.columns(2)

@@ -1,6 +1,7 @@
 import re
 
-from .generators import GeneratorError, ask_text_model
+from .generators import GeneratorError
+from .model_watch import ask_text, record_problem
 from .providers import get_provider
 from .variations import _extract_json_array, _google_text, _openai_text
 
@@ -379,15 +380,10 @@ def _ask_text_model(
     instruction = _INSTRUCTION.format(
         count=count, topic=topic, min_len=min_len, max_len=max_len
     )
-    if spec.id == "google":
-        reply = ask_text_model(
-                spec, lambda model: _google_text(model, api_key.strip(), instruction)
-            )
-    else:
-        reply = ask_text_model(
-                spec, lambda model: _openai_text(model, api_key.strip(), instruction)
-            )
-    return _extract_json_array(reply)
+    ask = _google_text if spec.id == "google" else _openai_text
+    return _extract_json_array(
+        ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+    )
 
 
 def words_for_topic(
@@ -401,21 +397,30 @@ def words_for_topic(
 ) -> list[str]:
     topic = topic.strip()
     words: list[str] = []
+    fault: Exception | None = None
     try:
         # Spares, because the model's words are filtered and may repeat.
         candidates = _ask_text_model(
             topic, word_count + 4, min_len, max_len, provider_id, api_key
         )
         words = _clean(candidates, min_len=min_len, max_len=max_len)
-    except Exception:
+    except Exception as exc:
         # Any provider failure still leaves the built-in lists to fall back on.
-        words = []
+        fault = exc
     if words:
         return words
 
     key = _built_in_key(topic)
     if key:
         words = _clean(BUILT_IN_TOPICS[key], min_len=min_len, max_len=max_len)
+    record_problem(
+        "words",
+        "The words came from Doodle's built-in list."
+        if words
+        else f'Doodle could not think of words about "{topic}".',
+        fault,
+        provider_id,
+    )
     if not words:
         raise GeneratorError(
             f'Doodle has no words for "{topic}". Type your own words instead.',
@@ -424,7 +429,87 @@ def words_for_topic(
     return words
 
 
+_MEANING_INSTRUCTION = (
+    "These words are printed together on one word search for a small child in "
+    "Britain, each beside a little outline drawing for them to colour in.{topic}\n"
+    "Words: {words}\n{people}"
+    "Read the list as a whole and work out what each word means here: choose "
+    "the meaning that belongs with the other words. Then say what to draw. "
+    "The artist sees only your phrase, never the word or the list.\n"
+    "- Most words need no help. If the word alone would get the right drawing, "
+    "repeat it exactly, as with cat, house, doctor or snow.\n"
+    "- Help a word when it has another well-known meaning that could be drawn "
+    "by mistake, however plain the list makes it: mummy is a mother or an "
+    "Egyptian, a bat is for cricket or has wings, and a tree on a Christmas "
+    "list is a Christmas tree. Use two to six plain words that can mean only "
+    "one thing, for one person, animal or object.\n"
+    "- A name means a person, unless the list or topic says otherwise. Say what "
+    "they look like, never the name: a girl, boy, woman or man, not just a "
+    "person, and one thing about their hair, glasses or clothes that nobody "
+    "else on the list has. Where the family has described them, go by that.\n"
+    "- No colours, no writing, and nothing frightening.\n"
+    "- Give every word a different phrase.\n"
+    'Reply with only a JSON array of strings, each written "word = phrase".'
+)
+_LONGEST_MEANING = 80
+_MEANINGS_UNKNOWN = "Doodle could not check what the words mean together."
+
+
+def meanings_for_sheet(
+    words: list[str],
+    *,
+    topic: str = "",
+    people: list[str] | tuple[str, ...] = (),
+    provider_id: str,
+    api_key: str,
+) -> dict[str, str] | None:
+    """What to draw for each word, given the words it is printed with.
+
+    A picture used to be asked for by its word alone, so MUMMY beside DADDY
+    came back as an Egyptian mummy. None means the meanings could not be worked
+    out, which is not the same as every word being plain: the caller can say
+    so, and ask again another time.
+    """
+
+    spec = get_provider(provider_id)
+    if not spec.text_model or not api_key.strip():
+        return None
+    instruction = _MEANING_INSTRUCTION.format(
+        topic=f" The topic is: {topic.strip()}." if topic.strip() else "",
+        words=", ".join(words),
+        people=(
+            "People and pets this family has told us about:\n"
+            + "".join(f"- {person}\n" for person in people)
+            if people
+            else ""
+        ),
+    )
+    ask = _google_text if spec.id == "google" else _openai_text
+    found: dict[str, str] = {}
+    # Asked again if a word was missed. Half an answer is no answer: saved with
+    # the sheet, it would leave the missed word wrong for good.
+    for _attempt in range(2):
+        try:
+            lines = _extract_json_array(
+                ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+            )
+        except Exception as exc:
+            record_problem("meanings", _MEANINGS_UNKNOWN, exc, provider_id)
+            return None
+        for line in lines:
+            word, _equals, phrase = line.partition("=")
+            # The picture prompt supplies its own "a single".
+            phrase = re.sub(r"^(a|an|the)\s+", "", " ".join(phrase.split()), flags=re.I)
+            if phrase and len(phrase) <= _LONGEST_MEANING:
+                found.setdefault(word.strip().lower(), phrase)
+        if all(word.lower() in found for word in words):
+            return {word: found[word.lower()] for word in words}
+    record_problem("meanings", _MEANINGS_UNKNOWN, None, provider_id)
+    return None
+
+
 TITLE_LIMIT = 28
+_PLAIN_TITLE = "The title is a plain one."
 
 _TITLE_INSTRUCTION = (
     "Write a short, cheerful title for a children's word search printed at "
@@ -473,17 +558,13 @@ def title_for_sheet(
         return fallback
     instruction = _TITLE_INSTRUCTION.format(about=about, limit=TITLE_LIMIT)
     try:
-        if spec.id == "google":
-            reply = ask_text_model(
-                spec, lambda model: _google_text(model, api_key.strip(), instruction)
-            )
-        else:
-            reply = ask_text_model(
-                spec, lambda model: _openai_text(model, api_key.strip(), instruction)
-            )
-    except Exception:
+        ask = _google_text if spec.id == "google" else _openai_text
+        reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+    except Exception as exc:
+        record_problem("title", _PLAIN_TITLE, exc, provider_id)
         return fallback
     title = _tidy_title(reply.splitlines()[0] if reply.strip() else "")
     if not title or len(title) > TITLE_LIMIT:
+        record_problem("title", _PLAIN_TITLE, None, provider_id)
         return fallback
     return title
