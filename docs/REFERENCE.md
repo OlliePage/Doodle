@@ -144,7 +144,9 @@ export GEMINI_API_KEY="your-key-here"
 
 When you ask for more than one alternative, Doodle first asks the provider's
 text model to plan that many different scenes, varying the moment in the
-story, the camera framing, the setting and the mood. Recraft has no text
+story, the camera framing, the setting and the mood. It is told who has been
+ticked and what any dropped picture shows, so it writes about them rather than
+making somebody up. Recraft has no text
 model, so it falls back to Doodle's own variation rules. Either way the
 drawing style, age profile and composition rules stay identical between
 alternatives, so what differs is the interpretation rather than the drawing

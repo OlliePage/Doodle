@@ -25,10 +25,19 @@ described one.
 
 These are small numbers, judged by eye by Claude.
 
+## What the last trial found
+
+Drawing two alternatives through the app, with Rob and Aria ticked and the idea
+"planting a tree together in the garden", gave a rabbit and a hedgehog. The step that
+writes the alternatives had never been told who was ticked, and every earlier trial had
+drawn one picture. Of 30 alternatives planned for ten ideas that name nobody, none
+mentioned the cast before and all 30 did once it was told.
+
 ## For next time
 
 - Before changing how something is drawn, read the exact words the artist was sent.
 - A plan must leave out looks and clothes, or it overrules the character sheets.
 - Test a general rule on scenes it was not written for.
+- Try it with the settings Ollie really uses. He draws three at a time.
 - Version 2, if muddles still turn up: check each picture against its plan and redraw
   it once. Prove first that the check catches the ones Ollie notices.

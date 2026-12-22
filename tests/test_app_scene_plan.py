@@ -37,7 +37,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     for variable in ("GEMINI_API_KEY", "RECRAFT_API_TOKEN"):
         monkeypatch.delenv(variable, raising=False)
-    record = {"drawn": [], "planned": []}
+    record = {"drawn": [], "planned": [], "in_every_scene": []}
 
     def draw(prompt):
         record["drawn"].append(prompt)
@@ -58,11 +58,11 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(
         generators, "refine_with_provider", lambda **kw: draw(kw["prompt"])
     )
-    monkeypatch.setattr(
-        variations,
-        "build_variation_briefs",
-        lambda idea, count, **kw: [f"{idea}, take {n + 1}" for n in range(count)],
-    )
+    def briefs(idea, count, *, cast=(), **_keys):
+        record["in_every_scene"].append(list(cast))
+        return [f"{idea}, take {n + 1}" for n in range(count)]
+
+    monkeypatch.setattr(variations, "build_variation_briefs", briefs)
     monkeypatch.setattr(variations, "stage_scenes", plan)
     monkeypatch.setattr(appearance, "describe_appearance", lambda *a, **k: "A rabbit.")
     return record
@@ -153,3 +153,24 @@ def test_a_picture_dropped_without_words_is_not_rearranged(app) -> None:
     _draw(at)
 
     assert "How it is set out" not in app["drawn"][0]
+
+
+def test_whoever_writes_the_alternatives_knows_who_was_ticked(app) -> None:
+    """Rob and Aria, "planting a tree together", came back as a rabbit and a
+    hedgehog: the idea named nobody, and nobody passed the names on."""
+
+    ted = save_character(
+        photo=_picture(), portrait=_picture(), name="Ted", kind="toy", marks=""
+    )
+    _draw(_home(scenes=2, chosen_characters=[ted]), "planting a tree together")
+
+    assert app["in_every_scene"] == [["Ted (a toy)"]]
+
+
+def test_whoever_writes_the_alternatives_knows_what_was_dropped(app) -> None:
+    at = _home(scenes=2)
+    at.get("file_uploader")[0].set_value(("r.png", _picture(), "image/png")).run()
+    _draw(at, "on the moon")
+
+    ((about,),) = app["in_every_scene"]
+    assert "A rabbit." in about

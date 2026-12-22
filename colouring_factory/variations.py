@@ -82,7 +82,18 @@ _BRIEF_INSTRUCTION = (
     "with no colour words and no text or lettering in the scene, and never put the same "
     "character in one scene twice unless the idea asks for it.\n\n"
     "Picture idea: {concept}\n\n"
+    "{cast}"
     'Reply with only a JSON array of exactly {count} strings, for example ["...", "..."].'
+)
+
+
+# Rob and Aria were ticked for "planting a tree together" and the alternatives
+# starred a rabbit and a hedgehog: the idea named nobody, so the text model made
+# somebody up.
+_BRIEF_CAST = (
+    "Already chosen, and in every scene: {cast}. Whoever the idea is about, it is "
+    "about them, so call them by those names in each scene and never put anybody "
+    "else in their place. Add others only where the idea asks for them.\n\n"
 )
 
 
@@ -152,6 +163,7 @@ def written_briefs(
     *,
     provider_id: str,
     api_key: str,
+    cast: Sequence[str] = (),
 ) -> tuple[str, ...]:
     concept = concept.strip()
     if not concept:
@@ -163,7 +175,11 @@ def written_briefs(
     if not api_key.strip():
         raise GeneratorError(f"{spec.label} is not connected.", code="missing_key")
 
-    instruction = _BRIEF_INSTRUCTION.format(count=count, concept=concept)
+    instruction = _BRIEF_INSTRUCTION.format(
+        count=count,
+        concept=concept,
+        cast=_BRIEF_CAST.format(cast="; ".join(cast)) if cast else "",
+    )
     try:
         ask = _google_text if spec.id == "google" else _openai_text
         reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
@@ -197,6 +213,7 @@ def build_variation_briefs(
     *,
     provider_id: str,
     api_key: str,
+    cast: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """Return `count` distinct scene briefs, preferring a written plan.
 
@@ -213,7 +230,9 @@ def build_variation_briefs(
         return (concept,)
 
     try:
-        return written_briefs(concept, count, provider_id=provider_id, api_key=api_key)
+        return written_briefs(
+            concept, count, provider_id=provider_id, api_key=api_key, cast=cast
+        )
     except (GeneratorError, ValueError) as exc:
         record_problem(
             "alternatives",
@@ -283,7 +302,7 @@ _STAGING_INSTRUCTION = (
     "the clouds, that part is true and everything else still has to work. If a "
     "scene already says how something is, keep to what it says. Each character "
     "appears in a scene once, unless the scene itself asks for more.{style}\n\n"
-    "Characters: {names}\n\n"
+    "Characters: {names}\n{everybody}\n"
     "Scenes:\n{scenes}\n\n"
     "Reply with only a JSON array of exactly {count} objects, one per scene in "
     "order, each with these three strings:\n"
@@ -291,8 +310,8 @@ _STAGING_INSTRUCTION = (
     '"layout": the picture as the artist should draw it, in three to five plain '
     "sentences: what is on the left and right, nearer and further away, which "
     "way each body faces, what each busy hand does, what touches what, and "
-    "exactly where anything falling, poured or thrown lands. Say only what is there, never what is "
-    "not. Add nothing the scene does not need. Leave out hair, looks, clothes, "
+    "exactly where anything falling, poured or thrown lands. Say only what is "
+    "there, never what is not. Add nothing the scene does not need. Leave out hair, looks, clothes, "
     "colours and drawing style: the artist has those already.\n"
     '"faces": {faces}'
 )
@@ -309,6 +328,11 @@ _FACES_WANTED = (
     "their age, hair colour, length and texture, face shape and build, all "
     "clearly different from one another and from how the characters look. Add "
     "nobody the scene does not call for."
+)
+
+_EVERYBODY = (
+    "All of them are in every scene. A scene that does not name them is still "
+    "about them: put each one in by name, with nobody else in their place.\n"
 )
 
 _SHAPES = {
@@ -379,6 +403,7 @@ def stage_scenes(
             f"{index}. {scene.strip()}" for index, scene in enumerate(scenes, start=1)
         ),
         count=len(scenes),
+        everybody=_EVERYBODY if names else "",
         faces=_FACES_WANTED if names else "an empty string.",
     )
     try:

@@ -5894,11 +5894,29 @@ def _build_generation_plan(idea: str) -> None:
 
     # One alternative needs no plan: the brief exists to pull several
     # drawings of one idea apart from each other.
+    chosen = _cast_for_drawing()
+    dropped = _dropped_picture()
+    # Whoever plans the scenes cannot see a dropped picture, so they are told
+    # what is in it. With no words typed the idea is already that description.
+    wordless = bool(dropped) and idea == _dropped_picture_idea()
+    shown = str(st.session_state.get("dropped_picture_appearance", "")).strip()
+    in_picture = (
+        f"what is in the reader's own picture ({shown})"
+        if dropped and shown and not wordless
+        else ""
+    )
     briefs = [""]
     if wanted > 1:
         briefs = list(
             build_variation_briefs(
-                idea, wanted, provider_id=provider_id, api_key=api_key
+                idea,
+                wanted,
+                provider_id=provider_id,
+                api_key=api_key,
+                cast=[
+                    *(f"{name} (a {kind})" for _, name, kind, *_rest in chosen),
+                    *((in_picture,) if in_picture else ()),
+                ],
             )
         )
 
@@ -5906,9 +5924,6 @@ def _build_generation_plan(idea: str) -> None:
     # batch stopped partway leaves whole scenes rather than three children's
     # sheets and no grown-up one.
     levels = [str(options["age_profile"])] + ([GROWN_UP_LEVEL] if pairing else [])
-
-    chosen = _cast_for_drawing()
-    dropped = _dropped_picture()
 
     # A caricature is one picture of one thing, not a scene, so it takes the
     # short road out of here before any of the scene machinery runs. Several
@@ -5984,20 +5999,16 @@ def _build_generation_plan(idea: str) -> None:
             *((dropped,) if dropped else ()),
             *likenesses.close_ups,
         )
-        # Whoever plans the scene cannot see a dropped picture, so they are told
-        # what is in it. With no words typed the picture is drawn as it is, and
-        # a layout made up from its description would only argue with it.
-        wordless = bool(dropped) and idea == _dropped_picture_idea()
-        shown = str(st.session_state.get("dropped_picture_appearance", "")).strip()
-        in_picture = (
-            f" (It is about what is in the reader's own picture: {shown})"
-            if dropped and shown and not wordless
-            else ""
-        )
+        # With no words typed the picture is drawn as it is, and a layout made
+        # up from its description would only argue with it.
         stagings = [
             replace(staging, layout="") if wordless else staging
             for staging in stage_scenes(
-                [f"{brief or idea}{in_picture}" for brief in briefs],
+                [
+                    f"{brief or idea}"
+                    + (f" (It is about {in_picture})" if in_picture else "")
+                    for brief in briefs
+                ],
                 [name for _, name, _kind, _marks, _appearance in chosen],
                 looks=[appearance for *_rest, appearance in chosen],
                 style_note=STYLE_PRESETS[options["style"]].instruction,
