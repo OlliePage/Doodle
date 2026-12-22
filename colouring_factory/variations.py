@@ -225,18 +225,19 @@ def build_variation_briefs(
 
 
 def split_pairing_results(
-    artworks: Sequence[GeneratedArtwork], *, pairing: bool
+    artworks: Sequence[GeneratedArtwork | None], *, pairing: bool
 ) -> list[GeneratedArtwork]:
     """The children's pictures, each holding the grown-up sheet drawn from it.
 
     With pairing on, the pictures arrive scene by scene: the children's sheet,
-    then its grown-up version. A batch stopped or failed between the two leaves
-    that last scene without one, never with another scene's.
+    then its grown-up version, or None where that one could not be drawn. A
+    batch stopped between the two leaves that last scene without one, never
+    with another scene's.
     """
 
     if not pairing:
         return list(artworks)
-    grown_up = [sheet.image_bytes for sheet in artworks[1::2]]
+    grown_up = [sheet.image_bytes if sheet else None for sheet in artworks[1::2]]
     return [
         replace(scene, grown_up=sheet)
         for scene, sheet in zip_longest(artworks[::2], grown_up)

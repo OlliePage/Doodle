@@ -2894,7 +2894,8 @@ def _render_home_options() -> None:
     plural = "" if int(shown_alternatives) == 1 else "s"
 
     pairing = bool(st.session_state.get("home_pair_grown_up", options["pair_grown_up"]))
-    pairing = pairing and shown_age != GROWN_UP_LEVEL
+    can_pair = get_provider(_active_provider_id()).max_reference_images >= 1
+    pairing = pairing and can_pair and shown_age != GROWN_UP_LEVEL
     age_label = f"{shown_age} + grown-up" if pairing else str(shown_age)
 
     # Read-through against the current cast, the same discipline
@@ -2941,7 +2942,7 @@ def _render_home_options() -> None:
             )
             # Offered only where it means something. Asking a grown-up sheet to
             # be paired with a grown-up sheet would draw the same thing twice.
-            if (age_profile or options["age_profile"]) != GROWN_UP_LEVEL:
+            if can_pair and (age_profile or options["age_profile"]) != GROWN_UP_LEVEL:
                 pair_grown_up = st.checkbox(
                     "Also draw a grown-up version of each scene",
                     value=options["pair_grown_up"],
@@ -3865,7 +3866,11 @@ def _open_character_portrait_as_doodle(character) -> None:
         concept,
         characters=[character.id],
     )
+    # Neither the scenes nor the grown-up sheet of whatever was drawn before.
+    st.session_state.candidates = []
+    st.session_state.pair_raw = None
     _prepare_quick_outputs()
+    _prepare_pair_outputs()
     st.session_state.screen = "result"
     st.rerun()
 
@@ -4915,6 +4920,17 @@ def _quick_generate_demo(idea: str) -> None:
     _prepare_pair_outputs()
 
 
+def _wants_grown_up_versions(options: dict) -> bool:
+    """Whether each scene is to be drawn a second time at grown-up detail.
+
+    That sheet is drawn from the children's one, so a provider that takes no
+    reference pictures cannot make it, whatever the saved setting says.
+    """
+
+    spec = get_provider(_active_provider_id())
+    return bool(options["pair_grown_up"]) and spec.max_reference_images >= 1
+
+
 def _quick_wanted_count() -> int:
     """How many pictures this batch will draw, before the plan exists.
 
@@ -4925,7 +4941,9 @@ def _quick_wanted_count() -> int:
     """
 
     options = quick_drawing_options(load_settings())
-    return int(options["alternatives"]) * (2 if options["pair_grown_up"] else 1)
+    return int(options["alternatives"]) * (
+        2 if _wants_grown_up_versions(options) else 1
+    )
 
 
 def _clear_generation_plan() -> None:
@@ -4968,7 +4986,7 @@ def _build_generation_plan(idea: str) -> None:
 
     settings = load_settings()
     options = quick_drawing_options(settings)
-    pairing = bool(options["pair_grown_up"])
+    pairing = _wants_grown_up_versions(options)
     wanted = int(options["alternatives"])
 
     # The last chance to find out what a dropped picture shows. A parent who
@@ -5712,7 +5730,7 @@ def _keep_partial_batch_progress(message: str) -> bool:
 
     if not st.session_state.get("generation_collected"):
         return False
-    done = len(st.session_state.generation_collected)
+    done = sum(1 for sheet in st.session_state.generation_collected if sheet)
     total = len(st.session_state.get("generation_jobs") or [])
     st.session_state.generation_notice = (
         f"Doodle drew {done} of the {total} pictures you asked for; the "
@@ -6025,7 +6043,7 @@ def _render_generating_screen() -> None:
         if (
             st.session_state.get("generation_pairing")
             if jobs
-            else quick_drawing_options(load_settings())["pair_grown_up"]
+            else _wants_grown_up_versions(quick_drawing_options(load_settings()))
         ):
             whose = "the children’s page" if now % 2 else "its grown-up version"
             progress += f": scene {(now + 1) // 2}, {whose}"
@@ -6093,8 +6111,22 @@ def _render_generating_screen() -> None:
             # browser's clock rather than by Python, so it keeps ticking for
             # the whole blocked call. The screen rebuilds between pictures, so
             # it reads this picture rather than the batch.
-            with st.spinner("Drawing the lines…", show_time=True):
-                artwork = _draw_next_quick_picture(job_index)
+            try:
+                with st.spinner("Drawing the lines…", show_time=True):
+                    artwork = _draw_next_quick_picture(job_index)
+            except (GeneratorError, ValueError) as exc:
+                if not jobs[job_index].get("pair_partner"):
+                    raise
+                # Its scene is already drawn, and the scenes after it do not
+                # depend on it, so one refusal must not cost the rest.
+                artwork = None
+                model_watch.record_problem(
+                    "grown-up",
+                    f"The grown-up version of scene {job_index // 2 + 1} could not "
+                    "be drawn.",
+                    exc,
+                    _active_provider_id(),
+                )
             st.session_state.generation_collected = [
                 *st.session_state.generation_collected,
                 artwork,

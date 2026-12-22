@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import generators, variations
+from colouring_factory.characters import save_character
 from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.storage import load_doodle, save_settings
@@ -43,10 +44,11 @@ def drawn(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     for variable in ("GEMINI_API_KEY", "RECRAFT_API_TOKEN"):
         monkeypatch.delenv(variable, raising=False)
-    record = {"calls": [], "stop_after": 0, "fail_at": 0}
+    record = {"calls": [], "stop_after": 0, "fail_at": 0, "tries": 0}
 
     def draw(prompt, references) -> GeneratedArtwork:
-        number = len(record["calls"]) + 1
+        record["tries"] += 1
+        number = record["tries"]
         if number == record["fail_at"]:
             raise GeneratorError("busy", provider="OpenAI", code="rate_limit")
         record["calls"].append({"prompt": prompt, "references": references})
@@ -156,6 +158,62 @@ def test_a_failure_partway_keeps_the_finished_scenes_whole(drawn) -> None:
         _sheet(4),
     ]
     assert "4 of the 6 pictures" in _words(at)
+
+
+def test_one_failed_grown_up_version_does_not_cost_the_other_scenes(drawn) -> None:
+    drawn["fail_at"] = 2
+    at = _draw()
+    assert [s.image_bytes for s in at.session_state["candidates"]] == [
+        _sheet(1),
+        _sheet(3),
+        _sheet(5),
+    ]
+    assert [s.grown_up for s in at.session_state["candidates"]] == [
+        None,
+        _sheet(4),
+        _sheet(6),
+    ]
+    assert "grown-up version of scene 1 could not be drawn" in _words(at)
+    assert "too busy" in _words(at)
+
+
+def test_a_provider_that_takes_no_pictures_is_not_asked_for_pairs(
+    drawn, monkeypatch
+) -> None:
+    """Recraft cannot draw one page from another, so every grown-up version
+    would fail; the homepage must not promise them either."""
+
+    monkeypatch.setenv("RECRAFT_API_TOKEN", "test")
+    save_settings(
+        {
+            "image_provider": "recraft",
+            "quick_alternatives": 3,
+            "quick_pair_grown_up": True,
+        }
+    )
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.run()
+    assert not [box for box in at.checkbox if box.key == "home_pair_grown_up"]
+    at.text_input(key="home_prompt").set_value("the first Christmas").run()
+    next(b for b in at.button if b.label == "Draw it").click().run()
+    assert not at.exception
+    assert len(drawn["calls"]) == 3
+    assert len(at.session_state["candidates"]) == 3
+
+
+def test_opening_a_character_leaves_the_scenes_behind(drawn) -> None:
+    portrait = _sheet(9)
+    save_character(
+        photo=portrait, portrait=portrait, name="Ida", kind="person", marks=""
+    )
+    at = _draw()
+    at.session_state["screen"] = "characters"
+    at.run()
+    next(b for b in at.button if b.label == "Open as a doodle").click().run()
+    assert not at.exception
+    assert at.session_state["current_raw"] == portrait
+    assert "scenes are ready" not in _words(at)
+    assert not at.session_state["pair_processed"]
 
 
 def test_the_homepage_says_how_many_pictures_that_makes(drawn) -> None:
