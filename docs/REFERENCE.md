@@ -196,8 +196,8 @@ sheets** button on the characters screen.
 **Colouring pages of real people are traced.** Asked for outlines straight away,
 the image model draws a rounder, more ordinary face. So a page with somebody
 who has sheets is drawn in pencil first and then traced, with their sheet beside
-it to check the face against. That is two generations a page and about two
-minutes. A pair is traced twice from one pencil drawing. The tracing is done at a
+it to check the face against. That is two generations a page and two to
+three minutes. A pair is traced twice from one pencil drawing. The tracing is done at a
 larger size where the provider has one, because a face in a scene is small and
 its fine lines would run together. A traced page also skips the clean-up to pure
 black and white, which turns pale lines solid black and fills in the eyes. Only

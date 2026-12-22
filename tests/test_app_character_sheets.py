@@ -21,7 +21,10 @@ from colouring_factory.characters import (
     load_character_image,
     load_character_photos,
     load_character_sheets,
+    note_photo_check,
     save_character,
+    update_character,
+    update_character_portrait,
 )
 from colouring_factory.appearance import InTheWay
 from colouring_factory.faces import Face
@@ -549,3 +552,135 @@ def test_a_traced_page_is_never_put_through_the_black_and_white_pass(calls) -> N
     at = _press(at, key="draw_for_badge")
     assert not at.exception
     assert _greys(at.session_state["quick_processed"]) > 20
+
+
+def _fail_once_on(monkeypatch, wanted: str) -> None:
+    """The first drawing whose instructions say `wanted` fails."""
+
+    draw, failed = generators.refine_with_provider, []
+
+    def refine(**kwargs):
+        if wanted in kwargs["prompt"] and not failed:
+            failed.append(True)
+            raise GeneratorError("Busy.", code="network")
+        return draw(**kwargs)
+
+    monkeypatch.setattr(generators, "refine_with_provider", refine)
+
+
+def test_a_failed_tracing_does_not_buy_the_pencil_drawing_twice(
+    monkeypatch, calls
+) -> None:
+    _fail_once_on(monkeypatch, "This is a tracing")
+    at = _draw_scene([_saved_aria(sheets=SHEETS)])
+    assert len(calls) == 1 and at.session_state["screen"] != "result"
+
+    at.session_state["screen"] = "generate"
+    at.run()
+    assert at.session_state["screen"] == "result"
+    assert len(calls) == 2
+    assert calls[1]["reference_images"][0] == _picture(201)
+
+    # Drawing the idea again on purpose is a new picture, not the old draft.
+    at.session_state["screen"] = "generate"
+    at.run()
+    assert len(calls) == 4
+
+
+def test_sheets_are_offered_even_when_the_portraits_fail(monkeypatch, calls) -> None:
+    save_settings({**load_settings(), "character_portrait_choices": 1})
+    _fail_once_on(monkeypatch, "This is a tracing")
+
+    at = _add_aria(_open("characters"), "good.png")
+    assert not at.exception
+    assert "Is this Aria?" in [s.value for s in at.subheader]
+    assert "the portraits are not" in _all_words(at)
+
+    at = _press(_press(at, label="Draw the portraits"), key="pick_portrait_0")
+    assert len(calls) == 3, "the sheets were paid for twice"
+    (aria,) = list_characters()
+    assert len(load_character_sheets(aria.id)) == 2
+
+
+def test_going_back_to_a_page_that_was_not_traced_cleans_it_as_before(calls) -> None:
+    """Sheets made after a page was drawn mean only its changes are traced."""
+
+    save_settings({**load_settings(), "quick_pair_grown_up": True})
+    aria_id = _saved_aria()
+    at = _draw_scene([aria_id])
+    assert _greys(at.session_state["quick_processed"]) <= 2
+
+    update_character_portrait(aria_id, _picture(10), sheets=SHEETS)
+    for box in at.text_input:
+        if box.label == "Make a change":
+            box.set_value("Add a party hat")
+    at = _press(at, label="Change it")
+    assert _greys(at.session_state["quick_processed"]) > 20
+    assert _greys(at.session_state["pair_processed"]) <= 2
+
+    at = _press(at, label="Go back to this")
+    assert not at.exception
+    assert _greys(at.session_state["quick_processed"]) <= 2
+
+
+def test_a_redraw_does_not_clear_weak_photos_of_blame(calls) -> None:
+    """The close-up of a tiny face is enlarged, so measured again it looks fine."""
+
+    save_settings({**load_settings(), "character_portrait_choices": 1})
+    aria_id = _saved_aria(sheets=SHEETS, faces=(_picture(50),))
+    note_photo_check(aria_id, good=False, advice="Add a closer one.")
+
+    at = _press(_open("characters"), key=f"redraw_character_{aria_id}")
+    assert "The photos are the weak point.** Add a closer one." in _all_words(at)
+    _press(at, key="pick_portrait_0")
+
+    (aria,) = list_characters()
+    assert (aria.photos, aria.photo_advice) == ("weak", "Add a closer one.")
+
+
+def test_a_group_photo_on_file_describes_and_draws_the_one_who_was_picked(
+    monkeypatch, calls
+) -> None:
+    asked = []
+    monkeypatch.setattr(
+        appearance,
+        "describe_appearance",
+        lambda photo, **k: asked.append((photo, *k["more_photos"])) or "Red hair.",
+    )
+    aria_id = _saved_aria(faces=(_picture(100),))
+    # Offered only where there is no description yet.
+    update_character(aria_id, name="Aria", kind="person", marks="", appearance="")
+
+    at = _press(_open("characters"), key=f"describe_character_{aria_id}")
+    assert not at.exception
+    assert asked == [(_picture(100),)]
+
+    (button,) = [b for b in at.button if "caricature" in b.label.lower()]
+    button.click().run()
+    assert calls[-1]["reference_images"] == (_picture(100),)
+
+
+def test_a_caricature_sends_no_more_photos_than_the_service_takes(
+    monkeypatch, calls
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setenv("GEMINI_API_KEY", "g-test")
+    # Without a face finder the whole photos go.
+    monkeypatch.setattr(faces, "can_find_faces", lambda: False)
+    save_settings({**load_settings(), "image_provider": "google"})
+    save_character(
+        photo=_picture(1),
+        extra_photos=tuple(_picture(n) for n in range(2, 7)),
+        portrait=_picture(30),
+        name="Aria",
+        kind="person",
+        marks="",
+    )
+
+    at = _open("characters")
+    (button,) = [b for b in at.button if "caricature" in b.label.lower()]
+    button.click().run()
+
+    assert calls[-1]["provider_id"] == "google"
+    assert len(calls[-1]["reference_images"]) == 4
+    assert "4 attached" in " ".join(calls[-1]["prompt"].split())
