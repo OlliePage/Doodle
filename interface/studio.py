@@ -196,6 +196,8 @@ def _render_generate(drawing: _Drawing) -> None:
         idea = st.text_area(
             "Picture idea",
             key="generation_idea",
+            # So that the idea is still here after a trip to connect a service.
+            persist_state="session",
             height=90,
             help="Describe the subject and action. Captions are added later by the layout engine.",
         )

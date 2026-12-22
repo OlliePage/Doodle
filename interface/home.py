@@ -118,6 +118,8 @@ def _render_idea_bar() -> None:
         st.text_input(
             "Describe a picture to colour",
             key="home_prompt",
+            # So that Back brings the idea back too.
+            persist_state="session",
             placeholder=(
                 "A topic, or your own words: cat, dog, hen"
                 if word_search

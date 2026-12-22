@@ -135,18 +135,3 @@ def test_a_failed_draw_leaves_the_button_pressable_again_not_wedged(
     assert not at.exception
     assert at.session_state["busy_studio_generate"] is False
     assert not at.session_state["candidates"]
-
-
-def test_drawing_with_nothing_connected_asks_for_a_key_and_keeps_the_idea(
-    monkeypatch,
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY")
-
-    at = _fill_and_submit(_studio())
-
-    assert not at.exception, [str(e.value) for e in at.exception]
-    assert at.session_state["screen"] == "connect"
-    at.run()  # Any press on the connection screen.
-    at.session_state["screen"] = "studio"
-    at.run()
-    assert at.text_area(key="generation_idea").value == "A bear flying a kite"

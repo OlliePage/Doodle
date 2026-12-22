@@ -23,14 +23,28 @@ def drawing_with_google(monkeypatch, tmp_path):
     save_settings({"image_provider": "google"})
 
 
-def _draw_from_the_homepage() -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=60)
-    at.run()
-    at.text_input(key="home_prompt").set_value("a bear flying a kite")
-    next(button for button in at.button if button.label == "Draw it").click().run()
+def _press(at: AppTest, label: str) -> AppTest:
+    next(button for button in at.button if button.label == label).click().run()
     assert not at.exception, [str(e.value) for e in at.exception]
+    return at
+
+
+def _draw_from(screen: str, box: str) -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["screen"] = screen
+    at.run()
+    _idea_box(at, box).set_value("a bear flying a kite")
+    _press(at, "Draw it")
     assert at.session_state["screen"] == "connect"
     return at
+
+
+def _draw_from_the_homepage() -> AppTest:
+    return _draw_from("home", "home_prompt")
+
+
+def _idea_box(at: AppTest, key: str):
+    return next(box for box in [*at.text_input, *at.text_area] if box.key == key)
 
 
 def _service_shown(at: AppTest) -> str:
@@ -55,3 +69,20 @@ def test_a_refused_key_is_explained_on_the_service_that_refused_it(monkeypatch) 
 
     assert _service_shown(at) == "Google Gemini"
     assert "Google Gemini needs credits." in [error.value for error in at.error]
+
+
+@pytest.mark.parametrize(
+    ("screen", "box"), [("home", "home_prompt"), ("studio", "generation_idea")]
+)
+def test_back_from_connecting_still_shows_the_idea(screen: str, box: str) -> None:
+    at = _draw_from(screen, box)
+    at.run()  # Any press on the connection screen.
+
+    _press(at, "Back")
+
+    # What the browser is told to show. AppTest's own `.value` reads Doodle's
+    # memory, which had the idea all along while the box on screen was empty.
+    assert at.session_state["screen"] == screen
+    shown = _idea_box(at, box).proto
+    assert shown.set_value
+    assert shown.value == "a bear flying a kite"

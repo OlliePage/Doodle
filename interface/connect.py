@@ -51,9 +51,7 @@ def render_connect() -> None:
         '<div class="connection-subtitle">One key lets Doodle turn your description into a printable picture. You only do this once.</div>',
         unsafe_allow_html=True,
     )
-    # Kept by storing it again: in Studio the idea belongs to a text box, and
-    # Streamlit forgets what a box held once it has been off the screen a while.
-    idea = st.session_state.generation_idea = st.session_state.generation_idea.strip()
+    idea = st.session_state.generation_idea.strip()
     if idea and st.session_state.connect_return == "generate":
         st.markdown(
             '<div class="idea-waiting"><div class="idea-waiting__label">Your idea is waiting</div></div>',
