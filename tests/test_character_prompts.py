@@ -1,21 +1,23 @@
 import pytest
 
 from colouring_factory.prompts import (
-    BADGE_CORNERS_RULE,
-    CAST_FOREGROUND_RULE,
     DETAIL_LEVELS,
-    DROPPED_PICTURE_RULE,
-    FACE_DETAIL_EXEMPTION,
-    GENERIC_FACE_REFUSAL,
-    NAMED_CHARACTER_RULE,
     PORTRAIT_EXPRESSIONS,
-    POSE_FREEDOM_RULE,
-    TOLD_APART_RULE,
-    TOY_LIKENESS_RULE,
     build_caricature_prompt,
     build_character_portrait_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
+)
+from colouring_factory.prompts.rules import (
+    BADGE_CORNERS_RULE,
+    CAST_FOREGROUND_RULE,
+    DROPPED_PICTURE_RULE,
+    FACE_DETAIL_EXEMPTION,
+    GENERIC_FACE_REFUSAL,
+    NAMED_CHARACTER_RULE,
+    POSE_FREEDOM_RULE,
+    TOLD_APART_RULE,
+    TOY_LIKENESS_RULE,
 )
 
 

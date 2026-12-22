@@ -7,17 +7,16 @@ import pytest
 from colouring_factory.apis import openai_api
 from colouring_factory.prompts import (
     DEFAULT_STYLE,
-    EVERYONE_ELSE_RULE,
-    ONE_OF_EACH_RULE,
-    PENCIL_FINISH,
     PENCIL_STYLE,
-    VISUAL_RULES,
     build_angle_sheet_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
     build_refinement_prompt,
     build_traced_page_prompt,
 )
+from colouring_factory.prompts.rules import EVERYONE_ELSE_RULE, ONE_OF_EACH_RULE
+from colouring_factory.prompts.scenes import PENCIL_FINISH
+from colouring_factory.prompts.styles import VISUAL_RULES
 from colouring_factory.storage import quick_drawing_options
 from colouring_factory.variations import stage_scenes  # the real one
 

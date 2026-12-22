@@ -29,11 +29,8 @@ from colouring_factory.characters import (
 )
 from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
-from colouring_factory.prompts import (
-    CAST_FOREGROUND_RULE,
-    FACE_DETAIL_EXEMPTION,
-    PORTRAIT_EXPRESSIONS,
-)
+from colouring_factory.prompts import PORTRAIT_EXPRESSIONS
+from colouring_factory.prompts.rules import CAST_FOREGROUND_RULE, FACE_DETAIL_EXEMPTION
 from colouring_factory.storage import load_settings, save_settings
 
 # The default a photo's description resolves to unless a test overrides it.
