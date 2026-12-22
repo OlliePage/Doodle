@@ -105,6 +105,7 @@ def _render_how_many(options: dict, scenes: int, *, pairing: bool) -> int:
             "How many to draw",
             list(QUICK_ALTERNATIVE_CHOICES),
             default=options["alternatives"],
+            required=True,
             key="home_alternatives",
             help=(
                 "Each one is drawn separately, from its own reading of your "
@@ -113,24 +114,20 @@ def _render_how_many(options: dict, scenes: int, *, pairing: bool) -> int:
                 "in pencil first, which costs one more."
             ),
         )
-    # A segmented control returns None when its selection is cleared, which
-    # would otherwise write a null into the settings file.
-    return int(chosen or options["alternatives"])
+    return int(chosen)
 
 
 def _render_who_for(options: dict, label: str, *, can_pair: bool) -> tuple[str, bool]:
     """Who the page is for, and whether to draw a grown-up version as well."""
 
     with st.popover(label, type="tertiary"):
-        level = (
-            st.segmented_control(
-                "Who it is for",
-                list(QUICK_AGE_CHOICES),
-                default=options["age_profile"],
-                key="home_age_profile",
-                help="Grown-up draws the intricate kind of page an adult colours to unwind.",
-            )
-            or options["age_profile"]
+        level = st.segmented_control(
+            "Who it is for",
+            list(QUICK_AGE_CHOICES),
+            default=options["age_profile"],
+            required=True,
+            key="home_age_profile",
+            help="Grown-up draws the intricate kind of page an adult colours to unwind.",
         )
         # A grown-up version of a grown-up sheet would be the same thing twice.
         if not can_pair or level == GROWN_UP_LEVEL:

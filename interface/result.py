@@ -31,7 +31,6 @@ from interface.result_choices import (
     scenes_with_grown_up_versions,
 )
 from interface.services import (
-    active_provider_id,
     model_for,
     model_line,
     models_for,
@@ -161,7 +160,7 @@ def _render_other_options() -> None:
                 st.rerun()
         with provider_col:
             if st.button("Change image provider", width="stretch"):
-                open_connect_screen("result", show=active_provider_id())
+                open_connect_screen("result")
                 st.rerun()
 
 

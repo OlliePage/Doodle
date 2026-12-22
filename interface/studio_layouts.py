@@ -158,6 +158,7 @@ def _circle_sheet(picture: bytes) -> _Layout:
         "Artwork fit",
         ["Fit the whole picture", "Fill the circle"],
         default="Fit the whole picture",
+        required=True,
         help="Filling the circle draws the picture larger but cuts off its corners.",
     )
 

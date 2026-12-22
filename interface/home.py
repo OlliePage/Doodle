@@ -68,6 +68,7 @@ def render_home() -> None:
             "What to make",
             [COLOURING_MODE, WORD_SEARCH_MODE],
             default=home_mode(),
+            required=True,
             key="home_mode",
             on_change=choose_home_mode,
             label_visibility="collapsed",

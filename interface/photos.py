@@ -206,6 +206,7 @@ def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...], SetChec
                         "Which one is them, counting from the left?",
                         list(range(1, len(check.faces) + 1)),
                         default=check.faces.index(check.face) + 1,
+                        required=True,
                         key=pick_keys[index],
                     )
 
@@ -365,6 +366,7 @@ def _face_close_ups_picker(uploads, *, key: str) -> tuple[bytes, ...]:
         "Face close-ups",
         [*_CLOSE_UP_ROOM, "Don't use"],
         default="As found",
+        required=True,
         key=key,
         help=(
             "Their portrait copies the face from these close-ups and their "
@@ -374,7 +376,7 @@ def _face_close_ups_picker(uploads, *, key: str) -> tuple[bytes, ...]:
     )
     if choice == "Don't use":
         return ()
-    room = _CLOSE_UP_ROOM.get(choice or "As found", 1.0)
+    room = _CLOSE_UP_ROOM[choice]
     close_ups: list[bytes] = []
     for original, box in pairs:
         try:
