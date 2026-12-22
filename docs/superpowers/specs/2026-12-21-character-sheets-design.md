@@ -66,13 +66,13 @@ from their stored photos when next redrawn, if the stored close-ups hold no
 decent face.
 
 **Character sheets** (people only). Angles first, from the close-ups; then the
-expressions and the three badge portraits together, from the angles and the
-close-ups. Saved as `angles.png` and `expressions.png`. The parent sees the sheet
+expressions, from the angles and the close-ups; then the portraits, traced from
+the expressions. Saved as `angles.png` and `expressions.png`. The parent sees the sheet
 before saving and can say what is wrong in words, which goes into the redraw.
 
 **Scenes.** Each person is introduced by their sheets and close-ups. One rule
-replaces the overlapping ones: find the matching angle, draw that same head, turn
-shading into clean outlines. Everyone else is told to be somebody else. The written
+replaces the overlapping ones: find the matching angle and draw that same head.
+Everyone else is told to be somebody else. The written
 description is left out for people with a sheet, and still used for colouring.
 Badge redraws use the same references. People without a sheet, toys and named
 characters are drawn as before.
@@ -88,5 +88,28 @@ same character twice in a scene unless the idea says so. It is in every scene,
 badge, change and pencil prompt, and in the planner, which also describes anyone
 it invents so that they do not borrow a saved face.
 
-**Models.** New defaults for images and text, with a short list of text models
-tried in turn when one is withdrawn, and a visible line when photos cannot be read.
+**Traced, not redrawn.** The first version asked for outlines straight from the
+sheets. Ollie, the same night: "these cartoons of Aria dont look like her at all,
+even if the hyperrealistic handdrawn ones are a spitting image". The model was
+inventing a face each time it was asked for clean outlines. Now a page with a real
+person in it is drawn in pencil and that drawing is traced, with the sheet attached
+to check the face against. Measured with Vision's face landmarks against the pencil,
+features moved 2.5% of the face's width drawn direct, 1.6% traced with the sheet and
+at the larger size. It costs a second generation and about 45 seconds.
+
+The clean-up to black and white would then have undone it: every pale line became
+solid black, so eyes filled in and eyebrows turned to slabs, on screen and on paper.
+Traced pages keep their lines as drawn and only the paper is whitened.
+
+**Photo or drawing.** Ollie: "how does the user know if the issue is with the photo
+or with the model". Measurements cannot see sunglasses, so a text model looks at the
+close-ups for anything in the way. One Great front view clears the photos of blame.
+The verdict is saved with the person and shown wherever a drawing is judged.
+
+**Models.** `gpt-image-2` ends on 10 February 2027 and `gpt-image-2.6-sunburst` is
+closer and quicker, but Doodle asks before changing the drawing model (see
+`2026-12-21-model-watch-design.md`), so a saved choice stands. Everything here was
+tried on both.
+
+**Version 2.** Keep the pencil drawing a page was traced from, so a finished page can
+be switched between pencil and outline without drawing it again.

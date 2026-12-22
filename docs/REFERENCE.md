@@ -161,6 +161,19 @@ in a photo you say which one is meant. The set then gets one answer: whether
 it is enough, and which angle would help most next. The best set is one from
 the front, one with the head turned to the side, and one laughing.
 
+Sunglasses, a hand, food or face paint can measure as a perfect face, so the
+close-ups also go to the text model, which says what is in the way of each. It
+usually notices a photo of somebody else in the set too. If that look fails, the
+screen says it was not done. A busy background does not matter, because only the
+face is cut out and used.
+
+**The photos or the drawing?** When a drawing does not look like somebody, one
+of the two is at fault, and Doodle says which. At least one *Great* photo from
+the front means the photos are good enough, so correct the drawing or draw it
+again. Otherwise the photos are the weak point, and it says what to add. This
+shows while you look over the sheets, on the person's card, and under a finished
+picture in **Doesn't look like them?**
+
 The rules live in `photo_check.py` and the face finder in `faces.py`. On
 Windows and Linux there is no built-in finder, so a text model is asked where
 the face is and the photos get no verdicts.
@@ -169,7 +182,8 @@ the face is and the photos get no verdicts.
 the way a games studio does before building a character: the head from four
 sides, then six expressions. You see them beside the photo before anything is
 saved. If something is wrong, say so in the box ("her chin is smaller") and
-the sheets are drawn again with that put right. This costs two generations
+the sheets are drawn again with that put right. The portraits to choose from
+are traced from the heads on the expression sheet. This costs two generations
 plus one for each portrait offered.
 
 They are saved in the character's folder as `angles.png` and
@@ -179,8 +193,18 @@ several people in the scene each gets a sheet first and extras share the
 rest. Anybody saved before sheets existed has a **Draw their character
 sheets** button on the characters screen.
 
-Toys, pets and anything else have no sheets. They are drawn from the portrait
-as before.
+**Colouring pages of real people are traced.** Asked for outlines straight away,
+the image model draws a rounder, more ordinary face. So a page with somebody
+who has sheets is drawn in pencil first and then traced, with their sheet beside
+it to check the face against. That is two generations a page and about two
+minutes. A pair is traced twice from one pencil drawing. The tracing is done at a
+larger size where the provider has one, because a face in a scene is small and
+its fine lines would run together. A traced page also skips the clean-up to pure
+black and white, which turns pale lines solid black and fills in the eyes. Only
+the paper is whitened.
+
+Toys, pets and anything else have no sheets. They are drawn from the portrait,
+straight to outlines, as before.
 
 **One of each.** No picture shows the same character twice, and anybody
 invented to fill a scene is told to look like somebody else. The exception is
@@ -311,6 +335,7 @@ colouring_factory/
   calibration.py              Printer compensation
   credentials.py              Provider keys stored on this computer
   demo.py                     Built-in artwork catalogue
+  faces.py                    Finding faces with macOS Vision
   generators.py               AI image providers
   guidance.py                 What each failure means and how to fix it
   history.py                  The chain of versions behind a refined picture
@@ -318,9 +343,11 @@ colouring_factory/
   layouts.py                  Millimetre geometry and grids
   models.py                   Typed configuration objects
   pdf_export.py               PDF creation
+  photo_check.py              Whether a photo will make a likeness
   preview.py                  PDF-to-PNG preview
   prompts.py                  Colouring-art prompt factory
   providers.py                The image providers Doodle can use
+  sheets.py                   Cutting single heads from a character sheet
   storage.py                  Saved doodles and settings
   variations.py               Turning one idea into distinct scenes
 assets/                       Original demo line art

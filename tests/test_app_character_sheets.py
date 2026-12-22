@@ -366,9 +366,10 @@ def test_a_pencil_scene_keeps_its_greys_on_screen_and_when_reopened(calls) -> No
     assert _greys(again.session_state["quick_processed"]) > 20
 
 
-def test_an_outline_scene_is_still_cleaned_to_black_and_white(calls) -> None:
-    at = _draw_scene([_saved_aria(sheets=SHEETS)])
+def test_a_page_without_a_real_person_is_cleaned_to_black_and_white(calls) -> None:
+    at = _draw_scene([_saved_aria()])
 
+    assert len(calls) == 1
     assert _greys(at.session_state["quick_processed"]) == 2
     assert "Colour it in for me" in [b.label for b in at.button]
 
@@ -524,3 +525,27 @@ def test_a_missing_expression_sheet_is_said_not_hidden(monkeypatch, calls) -> No
     assert not at.exception
     assert "Aria's six expressions were not drawn" in _all_words(at)
     assert at.button(key="pick_portrait_0")
+
+
+def test_a_traced_page_is_never_put_through_the_black_and_white_pass(calls) -> None:
+    """On screen, in History, on the grown-up sheet, after a change and as a
+    badge alike. Anywhere it is, the faces blot."""
+
+    save_settings({**load_settings(), "quick_pair_grown_up": True})
+    at = _draw_scene([_saved_aria(sheets=SHEETS)])
+    assert _greys(at.session_state["quick_processed"]) > 20
+    assert _greys(at.session_state["pair_processed"]) > 20
+    assert "Colour it in for me" in [b.label for b in at.button]
+    (saved,) = list_library_items()
+    assert _greys(Path(saved["processed_path"]).read_bytes()) > 20
+
+    for box in at.text_input:
+        if box.label == "Make a change":
+            box.set_value("Add a party hat")
+    at = _press(at, label="Change it")
+    assert not at.exception
+    assert _greys(at.session_state["quick_processed"]) > 20
+
+    at = _press(at, key="draw_for_badge")
+    assert not at.exception
+    assert _greys(at.session_state["quick_processed"]) > 20

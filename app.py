@@ -116,6 +116,7 @@ from colouring_factory.image_processing import (
     analyse_line_art,
     normalise_line_art,
     tidy_shaded_art,
+    tidy_traced_art,
 )
 from colouring_factory.layouts import (
     compute_circle_sheet_plan,
@@ -2367,6 +2368,11 @@ def _cached_shaded(raw: bytes) -> bytes:
 
 
 @st.cache_data(show_spinner=False)
+def _cached_traced(raw: bytes) -> bytes:
+    return tidy_traced_art(raw)
+
+
+@st.cache_data(show_spinner=False)
 def _cached_preview(pdf_bytes: bytes, dpi: int = 115) -> bytes:
     return render_pdf_preview(pdf_bytes, dpi=dpi)
 
@@ -2450,6 +2456,12 @@ def _is_shaded(metadata: dict | None) -> bool:
     return preset is not None and preset.shaded
 
 
+def _is_traced(metadata: dict | None) -> bool:
+    """Whether a doodle was traced from pencil, so its faces hang on fine lines."""
+
+    return bool(((metadata or {}).get("generation") or {}).get("traced"))
+
+
 def _style_for_change(saved_style: str) -> str:
     """The style to redraw the current doodle in: its own, whatever the
     homepage is set to now. An outline page must not come back shaded because
@@ -2476,7 +2488,7 @@ def _set_current_artwork(
     if doodle_id is None:
         doodle_id = record_doodle(
             raw_image=raw,
-            processed_image=_quick_clean(raw, shaded=_is_shaded(metadata)),
+            processed_image=_quick_clean(raw, metadata),
             title=title or "Doodle",
             metadata=metadata,
         )
@@ -4033,7 +4045,7 @@ def _draw_character_sheets(
     )
     last = tuple(pending.get("sheets", ()))[:1] if correction.strip() else ()
     seen = close_ups[: spec.max_reference_images - len(last)]
-    with st.spinner(f"1 of 3: drawing {name} from four sides…", show_time=True):
+    with st.spinner("1 of 3: four sides…", show_time=True):
         angles = refine_with_provider(
             prompt=build_angle_sheet_prompt(
                 name, pending["brief"], close_ups=len(seen), correction=correction
@@ -4043,7 +4055,7 @@ def _draw_character_sheets(
         ).image_bytes
 
     seen = close_ups[: spec.max_reference_images - 1]
-    with st.spinner(f"2 of 3: drawing {name}'s expressions…", show_time=True):
+    with st.spinner("2 of 3: six faces…", show_time=True):
         try:
             sheets = (
                 angles,
@@ -4065,7 +4077,7 @@ def _draw_character_sheets(
             )
 
     pending = {**pending, "sheets": sheets, "labels": []}
-    with st.spinner(f"3 of 3: tracing {name}'s portraits…", show_time=True):
+    with st.spinner("3 of 3: portraits…", show_time=True):
         artworks = _trace_portraits(pending, count=_portrait_choice_count())
     return pending, artworks
 
@@ -4406,7 +4418,12 @@ def _open_character_portrait_as_doodle(character) -> None:
     st.session_state.generation_idea = concept
     _adopt_artwork(
         GeneratedArtwork(
-            image_bytes=portrait_bytes, prompt="", provider="Doodle", model=""
+            image_bytes=portrait_bytes,
+            prompt="",
+            provider="Doodle",
+            model="",
+            # Saved with sheets, so traced from them.
+            metadata={"traced": bool(load_character_sheets(character.id))},
         ),
         concept,
         characters=[character.id],
@@ -5133,10 +5150,11 @@ def _render_refine_controls(*, key_prefix: str) -> None:
         chain, artwork, instruction, parent=current
     )
     st.session_state.current_version = len(st.session_state.doodle_versions) - 1
+    metadata = {**st.session_state.current_metadata, "instruction": instruction}
+    if likenesses.people and not _is_shaded(metadata):
+        metadata["generation"] = {**metadata.get("generation", {}), "traced": True}
     _set_current_artwork(
-        artwork.image_bytes,
-        title=st.session_state.current_title,
-        metadata={**st.session_state.current_metadata, "instruction": instruction},
+        artwork.image_bytes, title=st.session_state.current_title, metadata=metadata
     )
     # _set_current_artwork only sets current_raw: without rebuilding
     # quick_processed/quick_pdf here too, the result screen kept showing the
@@ -5549,7 +5567,7 @@ def _trace_page(
     spec = get_provider(provider_id)
     api_key, _source = _provider_key(provider_id)
     people = people[: max(spec.max_reference_images - 1, 0)]
-    return refine_with_provider(
+    artwork = refine_with_provider(
         provider_id=provider_id,
         api_key=api_key,
         prompt=build_traced_page_prompt(
@@ -5563,6 +5581,9 @@ def _trace_page(
         size=_traced_size(spec, square=target == "Round badge"),
         quality=quality,
     )
+    # What decides, now and whenever it is reopened, how it is cleaned.
+    artwork.metadata["traced"] = True
+    return artwork
 
 
 def _cast_for_drawing() -> list[tuple[str, str, str, str, str]]:
@@ -6109,7 +6130,7 @@ def _finish_quick_generation() -> None:
     st.session_state.screen = "result"
 
 
-def _quick_clean(raw: bytes, *, shaded: bool = False) -> bytes:
+def _quick_clean(raw: bytes, metadata: dict | None) -> bytes:
     """The same cleaning pass the result screen shows, cached by content.
 
     Shared with recording: a newly recorded entry's processed.png is this
@@ -6117,8 +6138,10 @@ def _quick_clean(raw: bytes, *, shaded: bool = False) -> bytes:
     shows exactly what the result screen showed at the time.
     """
 
-    if shaded:
+    if _is_shaded(metadata):
         return _cached_shaded(raw)
+    if _is_traced(metadata):
+        return _cached_traced(raw)
     # Take the tuned defaults rather than repeating them. A copied number here
     # was quietly undoing the threshold set everywhere else, on the very first
     # picture a new user sees.
@@ -6138,8 +6161,7 @@ def _prepare_quick_outputs() -> None:
     """Clean the current picture and build its A4 PDF."""
 
     processed = _quick_clean(
-        st.session_state.current_raw,
-        shaded=_is_shaded(st.session_state.current_metadata),
+        st.session_state.current_raw, st.session_state.current_metadata
     )
     config = FullPageConfig(
         page_width_mm=210.0,
@@ -6182,14 +6204,18 @@ def _prepare_pair_outputs() -> None:
         return
 
     fine = ProcessingOptions(despeckle_size=1, thicken_pixels=0)
-    processed = _cached_process(
-        raw,
-        fine.threshold,
-        fine.auto_invert,
-        fine.crop_whitespace,
-        fine.padding_percent,
-        fine.despeckle_size,
-        fine.thicken_pixels,
+    processed = (
+        _cached_traced(raw)
+        if _is_traced(st.session_state.current_metadata)
+        else _cached_process(
+            raw,
+            fine.threshold,
+            fine.auto_invert,
+            fine.crop_whitespace,
+            fine.padding_percent,
+            fine.despeckle_size,
+            fine.thicken_pixels,
+        )
     )
     st.session_state.pair_processed = processed
     st.session_state.pair_pdf = create_full_page_pdf(processed, A4_SHEET)
@@ -7740,11 +7766,16 @@ with create_tab:
         st.subheader(st.session_state.current_title or "Selected artwork")
 
         shaded = _is_shaded(st.session_state.current_metadata)
-        if shaded:
+        if shaded or _is_traced(st.session_state.current_metadata):
             st.caption(
                 "A pencil drawing keeps its shading, so there is nothing to clean up."
+                if shaded
+                else "This was traced from a pencil drawing. Its faces hang on fine "
+                "lines that cleaning would blot, so only the paper is whitened."
             )
-            processed = _quick_clean(st.session_state.current_raw, shaded=True)
+            processed = _quick_clean(
+                st.session_state.current_raw, st.session_state.current_metadata
+            )
         else:
             controls_1, controls_2, controls_3 = st.columns(3)
             with controls_1:

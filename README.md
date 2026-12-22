@@ -55,7 +55,8 @@ saved Doodle characters, drawn in their real likeness from one photo each.</em>
   toy from their photos, and from then on you can tick them into any picture.
   For a person, Doodle says which photos will help and why, then draws their
   head from four sides and with six expressions for you to approve. Every
-  picture they appear in is drawn from those, so it stays them.
+  picture they appear in is drawn from those: in pencil first, then traced
+  into a page to colour, so it stays them.
 
   <img src="docs/screenshots/characters.png" width="600" alt="The Your characters screen: three caricature portraits with Open as a doodle, Delete and Edit buttons, above the Add a character form">
 

@@ -28,6 +28,12 @@ def test_heads_are_cut_through_the_gaps_between_them() -> None:
         with Image.open(BytesIO(head)) as image:
             assert image.size == (1024, 1024)
             assert abs(image.getpixel((512, 512)) - 40 * place) <= 1
+            # Centred, wherever in its cell the head was.
+            left, top, right, bottom = image.point(
+                lambda value: 255 if value < 230 else 0
+            ).getbbox()
+            assert abs(left - (1024 - right)) <= 4
+            assert abs(top - (1024 - bottom)) <= 4
             # Nothing of a neighbour: every edge is paper.
             assert min(image.crop((0, 0, 8, 1024)).tobytes()) > 250
             assert min(image.crop((1016, 0, 1024, 1024)).tobytes()) > 250

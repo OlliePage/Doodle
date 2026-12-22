@@ -3,7 +3,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from colouring_factory.image_processing import analyse_line_art, normalise_line_art
+from colouring_factory.image_processing import (
+    analyse_line_art,
+    normalise_line_art,
+    tidy_traced_art,
+)
 from colouring_factory.models import ProcessingOptions
 
 
@@ -138,3 +142,25 @@ def test_the_studio_advances_the_seed_between_generations() -> None:
 
     assert "generation_nonce" in block
     assert "+ 1" in block, "the studio reads the seed nonce without advancing it"
+
+
+def test_a_traced_page_keeps_its_pale_lines_pale() -> None:
+    """Turned solid black, the lines round an eye fill it in, and the person on
+    the page is lost."""
+
+    # Off-white, mottled paper, one black outline and one fine pale line.
+    page = Image.new("L", (400, 600), 246)
+    page.putpixel((5, 5), 238)
+    draw = ImageDraw.Draw(page)
+    draw.rectangle((100, 100, 300, 500), outline=0, width=6)
+    draw.line((150, 300, 250, 300), fill=150)
+    source = BytesIO()
+    page.save(source, "PNG")
+
+    with Image.open(BytesIO(tidy_traced_art(source.getvalue()))) as tidy:
+        shades = {shade for _count, shade in tidy.getcolors()}
+        size = tidy.size
+
+    assert shades == {0, 165, 255}, "only the paper may change"
+    # The spare paper goes, mottling and all, as it does for every other page.
+    assert size[0] < 260 and size[1] < 460

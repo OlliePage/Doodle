@@ -11,6 +11,9 @@ from PIL import Image
 # one cell. The heads are asked to be evenly spaced and nearly are.
 _SLACK = 0.12
 _HEAD_EDGE_PX = 1024
+# Darker than the paper's own texture, so part of the drawing.
+_INK = 40
+_MARGIN = 0.06
 
 
 def _cuts(ink: np.ndarray, parts: int) -> list[int]:
@@ -41,10 +44,16 @@ def cut_heads(sheet: bytes, *, across: int, down: int = 1) -> list[bytes]:
     for top, bottom in zip(rows, rows[1:]):
         columns = _cuts(darkness[top:bottom].mean(axis=0), across)
         for left, right in zip(columns, columns[1:]):
-            cell = image.crop((left, top, right, bottom))
-            edge = max(cell.size)
+            # Centred on the head, which is rarely in the middle of its cell.
+            ink = Image.fromarray(
+                ((darkness[top:bottom, left:right] > _INK) * 255).astype(np.uint8)
+            ).getbbox() or (0, 0, right - left, bottom - top)
+            head = image.crop(
+                (left + ink[0], top + ink[1], left + ink[2], top + ink[3])
+            )
+            edge = round(max(head.size) * (1 + 2 * _MARGIN))
             square = Image.new("L", (edge, edge), 255)
-            square.paste(cell, ((edge - cell.width) // 2, (edge - cell.height) // 2))
+            square.paste(head, ((edge - head.width) // 2, (edge - head.height) // 2))
             buffer = BytesIO()
             square.resize((_HEAD_EDGE_PX, _HEAD_EDGE_PX), Image.LANCZOS).save(
                 buffer, "PNG"
