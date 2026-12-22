@@ -164,9 +164,7 @@ _FACE_NAMES = tuple(
 def load_character_faces(character_id: str) -> tuple[bytes, ...]:
     folder = _folder_for(character_id)
     return tuple(
-        (folder / name).read_bytes()
-        for name in _FACE_NAMES
-        if (folder / name).exists()
+        (folder / name).read_bytes() for name in _FACE_NAMES if (folder / name).exists()
     )
 
 

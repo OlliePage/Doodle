@@ -15,7 +15,7 @@ from streamlit.testing.v1 import AppTest
 
 from colouring_factory import generators, variations
 from colouring_factory.models import GeneratedArtwork
-from colouring_factory.storage import load_settings, save_library_item, save_settings
+from colouring_factory.storage import load_settings, record_doodle, save_settings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 APP = str(PROJECT_ROOT / "app.py")
@@ -111,7 +111,7 @@ def test_drawing_again_with_another_model_uses_it_and_keeps_it(monkeypatch) -> N
 
 
 def test_history_cards_name_the_model() -> None:
-    save_library_item(
+    record_doodle(
         processed_image=ARTWORK,
         raw_image=ARTWORK,
         title="Blue dinosaur",

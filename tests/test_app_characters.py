@@ -2431,7 +2431,6 @@ def test_new_photos_bring_a_new_close_up(monkeypatch) -> None:
     assert _size(face)[0] == _size(face)[1]
 
 
-
 def test_the_edit_panel_shows_every_stored_photo() -> None:
     save_character(
         photo=BIG_FRONT,
@@ -2508,6 +2507,7 @@ def test_googles_four_picture_limit_keeps_close_ups_and_photos_both(
     assert calls[0]["reference_images"] == (faces[0], faces[1], photos[0], photos[1])
     assert "The first 2 attached pictures are close-ups" in calls[0]["prompt"]
 
+
 def test_the_three_choices_ask_for_three_expressions_and_say_which(
     monkeypatch,
 ) -> None:
@@ -2534,6 +2534,8 @@ def test_the_three_choices_ask_for_three_expressions_and_say_which(
         if caption
     ]
     assert sorted(captions) == sorted(label for label, _ in PORTRAIT_EXPRESSIONS)
+
+
 def test_the_faces_chosen_for_the_scene_reach_the_drawing(monkeypatch) -> None:
     """Ollie, 2 December 2026: when the idea says nothing about faces, a
     model should first decide what expressions suit the scene, and the
@@ -2574,6 +2576,8 @@ def test_the_faces_chosen_for_the_scene_reach_the_drawing(monkeypatch) -> None:
         "Their faces in this scene: Ida: eyes wide, gasping at the owl."
         in (captured["prompt"])
     )
+
+
 def test_a_scene_sends_the_face_close_ups_and_draws_at_high_quality(
     monkeypatch,
 ) -> None:

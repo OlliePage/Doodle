@@ -1539,8 +1539,7 @@ def build_character_portrait_prompt(
                 "face's details from the close-ups, trusting what they agree on"
             )
         subject_line += (
-            f"{opening}, and take their hair, build and colouring from "
-            f"{photographs}."
+            f"{opening}, and take their hair, build and colouring from {photographs}."
         )
 
     prompt = f"""

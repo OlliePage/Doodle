@@ -16,10 +16,6 @@ def mm_to_pt(value_mm: float) -> float:
     return float(value_mm) * MM_TO_PT
 
 
-def pt_to_mm(value_pt: float) -> float:
-    return float(value_pt) / MM_TO_PT
-
-
 def fit_contain(
     source_width: float,
     source_height: float,

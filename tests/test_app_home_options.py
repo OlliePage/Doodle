@@ -21,7 +21,7 @@ from colouring_factory.models import GeneratedArtwork
 from colouring_factory.storage import (
     load_settings,
     quick_drawing_options,
-    save_library_item,
+    record_doodle,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -150,7 +150,7 @@ def test_the_homepage_stacks_nothing_below_the_button() -> None:
     boxes, which is the look this page exists to avoid.
     """
 
-    save_library_item(
+    record_doodle(
         processed_image=ARTWORK,
         raw_image=ARTWORK,
         title="Blue dinosaur",

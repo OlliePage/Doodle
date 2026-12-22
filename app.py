@@ -3566,9 +3566,7 @@ def _read_photos(
         (hashlib.sha256(photo).hexdigest(), choice)
         for photo, choice in zip(photos, which)
     ]
-    waiting = {
-        key: photo for key, photo in zip(keys, photos) if key not in cache
-    }
+    waiting = {key: photo for key, photo in zip(keys, photos) if key not in cache}
     if waiting:
         with st.spinner("Looking for their face…"):
             with ThreadPoolExecutor(max_workers=3) as pool:
@@ -3775,7 +3773,9 @@ def _pictures_on_file(character) -> tuple[bytes, ...]:
     the photo may hold the whole family, and the photos of anything else."""
 
     photos, faces, _verdict = _likeness_on_file(character)
-    return faces if character.kind == "person" and can_find_faces() and faces else photos
+    return (
+        faces if character.kind == "person" and can_find_faces() and faces else photos
+    )
 
 
 def _photos_or_drawing(name: str, *, good: bool, advice: str) -> str:
@@ -4929,11 +4929,7 @@ def _render_characters_screen() -> None:
     # never visits. Kept true: it has twice described an older version of what
     # is sent (31 August and 21 December 2026).
     st.caption(
-        (
-            "Doodle finds and checks their face on this Mac. "
-            if can_find_faces()
-            else ""
-        )
+        ("Doodle finds and checks their face on this Mac. " if can_find_faces() else "")
         + "Close-ups of it are then sent to the drawing service you have "
         "connected, to describe their hair, eyes and skin, to draw them, and "
         "again with each picture they appear in, so it stays them. A toy or "
@@ -4981,9 +4977,7 @@ def _render_characters_screen() -> None:
         photo_hash = hashlib.sha256(
             b"".join(
                 hashlib.sha256(picture).digest()
-                for picture in (
-                    faces if checked else [u.getvalue() for u in uploads]
-                )
+                for picture in (faces if checked else [u.getvalue() for u in uploads])
             )
         ).hexdigest()
         if st.session_state.get("character_appearance_draft_hash") != photo_hash:
@@ -5246,9 +5240,7 @@ def _render_refine_controls(*, key_prefix: str) -> None:
                     prompt=prompt,
                     model=model,
                     size=(
-                        _traced_size(spec)
-                        if likenesses.people
-                        else spec.portrait_size
+                        _traced_size(spec) if likenesses.people else spec.portrait_size
                     ),
                     quality=(
                         CAST_SCENE_QUALITY
@@ -6886,22 +6878,6 @@ def _craft_tools_html() -> str:
     return f'<div class="drawing-reel" aria-hidden="true">{drawings}</div>'
 
 
-def _current_settings_key() -> str:
-    """What makes this drawing comparable with past ones."""
-
-    provider_id = _active_provider_id()
-    spec = get_provider(provider_id)
-    settings = load_settings()
-    return settings_key(
-        provider=provider_id,
-        model=_model_for(provider_id, spec, settings),
-        quality=_quality_for_plan(settings),
-        size=spec.portrait_size,
-        with_references=bool(st.session_state.get("generation_uses_references")),
-        traced=bool(st.session_state.get("generation_people")),
-    )
-
-
 def _waiting_chart_html(job_index: int) -> str:
     """Past drawings as a distribution, with a marker that walks along it.
 
@@ -7879,9 +7855,7 @@ with create_tab:
                                 quality=quality,
                                 random_seed=random_seed,
                             )
-                        for artwork, brief, staging in zip(
-                            artworks, briefs, stagings
-                        ):
+                        for artwork, brief, staging in zip(artworks, briefs, stagings):
                             artwork.metadata["brief"] = brief
                             artwork.metadata["layout"] = staging.layout
                             artwork.metadata["style"] = style_name
@@ -8062,7 +8036,9 @@ with create_tab:
                 despeckle_size = {"Off": 0, "Light": 3, "Strong": 5}[despeckle_label]
             with controls_3:
                 crop_whitespace = st.checkbox("Crop excess white space", value=True)
-                padding_percent = st.slider("White padding after crop", 0.0, 20.0, 5.0, 0.5)
+                padding_percent = st.slider(
+                    "White padding after crop", 0.0, 20.0, 5.0, 0.5
+                )
 
             processed = _cached_process(
                 st.session_state.current_raw,

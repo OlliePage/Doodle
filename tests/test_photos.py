@@ -244,6 +244,8 @@ def test_a_photo_the_size_of_the_saved_ones_counts_as_small() -> None:
 
 def test_an_unreadable_photo_has_no_size() -> None:
     assert photo_size(b"not a picture") is None
+
+
 def _photo_with_a_head(size=(2000, 2000), head=(900, 400, 1100, 650)) -> bytes:
     """A white picture with a red block where the head is."""
 

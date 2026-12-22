@@ -33,9 +33,7 @@ def _replying(monkeypatch, reply) -> list[str]:
 
 
 def _stage(scenes, names=(), **more):
-    return stage_scenes(
-        scenes, names, provider_id="openai", api_key="sk-test", **more
-    )
+    return stage_scenes(scenes, names, provider_id="openai", api_key="sk-test", **more)
 
 
 def test_every_scene_in_a_batch_is_worked_out_in_one_request(monkeypatch) -> None:

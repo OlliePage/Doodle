@@ -22,8 +22,6 @@ from .storage import data_root
 
 BUCKET_SECONDS = 5
 BUCKET_COUNT = 18
-AXIS_SECONDS = BUCKET_SECONDS * BUCKET_COUNT
-
 # A page of a real person is drawn in pencil and then traced: two drawings one
 # after the other, so its chart runs to twice as long.
 TRACED_BUCKET_SECONDS = 2 * BUCKET_SECONDS

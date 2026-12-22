@@ -325,7 +325,3 @@ def whats_in_the_way(
             code="appearance_failed",
         )
     return found
-
-
-def locate_face(photo: bytes, *, provider_id: str, api_key: str) -> Box | None:
-    return locate_faces([photo], provider_id=provider_id, api_key=api_key)[0]

@@ -63,32 +63,6 @@ def _write_metadata(folder: Path, payload: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-def save_library_item(
-    *,
-    processed_image: bytes,
-    raw_image: bytes | None,
-    title: str,
-    metadata: dict[str, Any],
-) -> str:
-    item_id = _new_item_id()
-    folder = library_root() / item_id
-    folder.mkdir(parents=True, exist_ok=False)
-
-    (folder / "processed.png").write_bytes(processed_image)
-    if raw_image:
-        (folder / "raw.png").write_bytes(raw_image)
-
-    payload = {
-        "id": item_id,
-        "title": title.strip() or "Untitled artwork",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "metadata": metadata,
-        "favourite": True,
-    }
-    _write_metadata(folder, payload)
-    return item_id
-
-
 def record_doodle(
     *,
     raw_image: bytes,
@@ -221,16 +195,6 @@ def list_library_items(*, favourites_only: bool = False) -> list[dict[str, Any]]
         except (OSError, json.JSONDecodeError):
             continue
     return sorted(items, key=lambda item: item.get("created_at", ""), reverse=True)
-
-
-def load_library_image(item_id: str, prefer_raw: bool = False) -> bytes:
-    folder = library_root() / item_id
-    chosen = folder / (
-        "raw.png" if prefer_raw and (folder / "raw.png").exists() else "processed.png"
-    )
-    if not chosen.exists():
-        raise FileNotFoundError(f"Library item {item_id} was not found.")
-    return chosen.read_bytes()
 
 
 def delete_library_item(item_id: str) -> None:

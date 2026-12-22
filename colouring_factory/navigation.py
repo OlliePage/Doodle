@@ -18,7 +18,15 @@ DETOURS = frozenset({"generate", "connect"})
 
 # Screens a fresh page load or an unrecognised browser address may open.
 RESTORABLE = frozenset(
-    {"home", "result", "wordsearch_result", "history", "favourites", "characters", "studio"}
+    {
+        "home",
+        "result",
+        "wordsearch_result",
+        "history",
+        "favourites",
+        "characters",
+        "studio",
+    }
 )
 
 

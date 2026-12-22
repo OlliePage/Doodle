@@ -149,6 +149,8 @@ def test_every_photo_is_sent_and_called_the_same_person(monkeypatch) -> None:
     assert sum(block.get("type") == "image" for block in blocks) == 3
     instruction = blocks[0]["text"]
     assert "all show the same" in instruction
+
+
 def _openai_replying(monkeypatch, text: str) -> dict:
     captured: dict = {}
 
@@ -175,7 +177,7 @@ def test_the_head_box_is_read_from_the_reply(monkeypatch) -> None:
         monkeypatch, '{"left": 0.3, "top": 0.1, "right": 0.6, "bottom": 0.5}'
     )
 
-    box = appearance.locate_face(PHOTO, provider_id="openai", api_key="sk-test")
+    (box,) = appearance.locate_faces([PHOTO], provider_id="openai", api_key="sk-test")
 
     assert box == (0.3, 0.1, 0.6, 0.5)
     parts = captured["messages"][0]["content"]
@@ -189,7 +191,7 @@ def test_a_box_wrapped_in_a_code_fence_is_still_read(monkeypatch) -> None:
         '```json\n{"left": 0.2, "top": 0.05, "right": 0.5, "bottom": 0.4}\n```',
     )
 
-    box = appearance.locate_face(PHOTO, provider_id="openai", api_key="sk-test")
+    (box,) = appearance.locate_faces([PHOTO], provider_id="openai", api_key="sk-test")
 
     assert box == (0.2, 0.05, 0.5, 0.4)
 
@@ -210,9 +212,9 @@ def test_an_unusable_answer_means_no_close_up(monkeypatch, reply: str) -> None:
 
     _openai_replying(monkeypatch, reply)
 
-    assert (
-        appearance.locate_face(PHOTO, provider_id="openai", api_key="sk-test") is None
-    )
+    assert appearance.locate_faces(
+        [PHOTO], provider_id="openai", api_key="sk-test"
+    ) == [None]
 
 
 def test_google_reads_the_head_box_too(monkeypatch) -> None:
@@ -224,15 +226,17 @@ def test_google_reads_the_head_box_too(monkeypatch) -> None:
         ),
     )
 
-    box = appearance.locate_face(PHOTO, provider_id="google", api_key="AIza-test")
+    (box,) = appearance.locate_faces([PHOTO], provider_id="google", api_key="AIza-test")
 
     assert box == (0.25, 0.1, 0.55, 0.45)
 
 
 def test_finding_the_head_needs_a_text_model() -> None:
     with pytest.raises(GeneratorError) as excinfo:
-        appearance.locate_face(PHOTO, provider_id="recraft", api_key="token")
+        appearance.locate_faces([PHOTO], provider_id="recraft", api_key="token")
     assert excinfo.value.code == "no_text_model"
+
+
 def test_every_photo_gets_its_face_found_in_one_request(monkeypatch) -> None:
     """Ollie, 2 December 2026: why only the first photo? One request, every
     photo attached, one box per photo in order."""
@@ -267,6 +271,8 @@ def test_a_reply_with_the_wrong_number_of_boxes_finds_none(monkeypatch) -> None:
     )
 
     assert boxes == [None, None]
+
+
 def test_the_description_leaves_out_a_persons_clothes() -> None:
     """Ollie, 2 December 2026: a description naming Aria's fruit-print dress
     put that dress in every portrait."""

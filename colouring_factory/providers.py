@@ -22,7 +22,6 @@ class ProviderSpec:
     text_model: str = ""
     # Tried in order once text_model has been withdrawn (see model_watch.py).
     text_backups: tuple[str, ...] = ()
-    supports_seed: bool = False
     # Kept per provider rather than branched on in the interface, where a
     # two-way if/else silently gave Gemini users Recraft's instructions.
     setup_hint: str = ""
@@ -70,7 +69,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
         # titles, scene ideas and photo descriptions all got worse unannounced.
         text_model="gpt-6.1-terra",
         text_backups=("gpt-6-luna",),
-        supports_seed=False,
         setup_hint=(
             "On the OpenAI page, create a new secret key, name it Doodle, and copy it "
             "while it is visible, then return here. ChatGPT and API billing are separate, "
@@ -108,7 +106,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
         description="Has a free tier, so it is the cheapest way to start.",
         billing_note="A free allowance covers occasional use; heavier use needs billing enabled.",
         text_model="gemini-3.5-flash-lite",
-        supports_seed=False,
         setup_hint=(
             "On the Google AI Studio page, select Create API key, choose or create a "
             "project, then copy the key and return here. The free allowance needs no "
@@ -135,7 +132,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
         description="Strong illustration control and useful deterministic seed support.",
         billing_note="Recraft requires a positive API-unit balance before it will issue a token.",
         text_model="",
-        supports_seed=True,
         setup_hint=(
             "Add API units in Recraft first, then open Profile → API, generate a token, "
             "copy it and return here. Recraft will not issue a token on a zero balance."
@@ -150,10 +146,6 @@ DEFAULT_PROVIDER = "openai"
 
 def get_provider(provider_id: str | None) -> ProviderSpec:
     return PROVIDERS.get(str(provider_id or "").lower(), PROVIDERS[DEFAULT_PROVIDER])
-
-
-def provider_labels() -> list[str]:
-    return [spec.label for spec in PROVIDERS.values()]
 
 
 def provider_id_from_label(label: str) -> str:

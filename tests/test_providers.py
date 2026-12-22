@@ -39,31 +39,6 @@ def test_label_round_trips_to_its_own_id() -> None:
         assert provider_id_from_label(spec.label) == provider_id
 
 
-def test_every_provider_declares_a_text_model_and_seed_support() -> None:
-    for spec in PROVIDERS.values():
-        assert isinstance(spec.text_model, str)
-        assert isinstance(spec.supports_seed, bool)
-
-
-def test_google_is_available_with_a_text_model() -> None:
-    assert "google" in PROVIDERS
-    google = PROVIDERS["google"]
-    assert google.text_model == "gemini-3.5-flash-lite"
-    assert google.default_model == "gemini-nano-banana-2.1"
-    assert google.portrait_size == "3:4"
-    assert google.square_size == "1:1"
-
-
-def test_recraft_has_no_text_model_but_supports_seeds() -> None:
-    assert PROVIDERS["recraft"].text_model == ""
-    assert PROVIDERS["recraft"].supports_seed is True
-
-
-def test_openai_has_a_text_model_and_no_seed() -> None:
-    assert PROVIDERS["openai"].text_model
-    assert PROVIDERS["openai"].supports_seed is False
-
-
 def test_every_provider_declares_whether_it_can_edit() -> None:
     for provider_id, spec in PROVIDERS.items():
         assert isinstance(spec.supports_edit, bool)

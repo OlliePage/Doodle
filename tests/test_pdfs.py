@@ -3,7 +3,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 from pypdf import PdfReader
 
-from colouring_factory.layouts import mm_to_pt, pt_to_mm
+from colouring_factory.layouts import mm_to_pt
 from colouring_factory.models import CircleSheetConfig, CustomPageConfig, FullPageConfig
 from colouring_factory.pdf_export import (
     create_calibration_pdf,
@@ -26,7 +26,9 @@ def _artwork() -> bytes:
 def _page_mm(pdf_bytes: bytes) -> tuple[float, float]:
     reader = PdfReader(BytesIO(pdf_bytes))
     page = reader.pages[0]
-    return pt_to_mm(float(page.mediabox.width)), pt_to_mm(float(page.mediabox.height))
+    # 72 points to an inch, 25.4 mm to an inch.
+    width, height = float(page.mediabox.width), float(page.mediabox.height)
+    return width * 25.4 / 72, height * 25.4 / 72
 
 
 def test_a4_page_box_is_exact() -> None:

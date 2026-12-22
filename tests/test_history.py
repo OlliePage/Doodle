@@ -1,6 +1,6 @@
 import pytest
 
-from colouring_factory.history import ancestry, append, start
+from colouring_factory.history import append, start
 from colouring_factory.models import GeneratedArtwork
 
 
@@ -49,21 +49,6 @@ def test_appending_returns_a_new_chain() -> None:
     second = append(first, _art("hat"), "add a hat", parent=0)
     assert len(first) == 1
     assert first is not second
-
-
-def test_ancestry_walks_back_to_the_original() -> None:
-    chain = start(_art("original"))
-    chain = append(chain, _art("hat"), "add a hat", parent=0)
-    chain = append(chain, _art("scarf"), "add a scarf", parent=1)
-    assert ancestry(chain, 2) == (0, 1, 2)
-    assert ancestry(chain, 0) == (0,)
-
-
-def test_ancestry_of_a_sibling_branch_skips_the_other_branch() -> None:
-    chain = start(_art("original"))
-    chain = append(chain, _art("hat"), "add a hat", parent=0)
-    chain = append(chain, _art("boots"), "add boots", parent=0)
-    assert ancestry(chain, 2) == (0, 2)
 
 
 def test_an_unknown_parent_is_refused() -> None:

@@ -12,10 +12,8 @@ from colouring_factory.storage import (
     is_favourite_id,
     list_library_items,
     load_doodle,
-    load_library_image,
     load_settings,
     record_doodle,
-    save_library_item,
     save_settings,
     set_favourite,
     update_doodle,
@@ -24,7 +22,7 @@ from colouring_factory.storage import (
 
 def test_library_round_trip(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("COLOURING_FACTORY_DATA_DIR", str(tmp_path))
-    item_id = save_library_item(
+    item_id = record_doodle(
         processed_image=b"processed",
         raw_image=b"raw",
         title="My picture",
@@ -34,8 +32,8 @@ def test_library_round_trip(monkeypatch, tmp_path) -> None:
     assert len(items) == 1
     assert items[0]["id"] == item_id
     assert items[0]["title"] == "My picture"
-    assert load_library_image(item_id) == b"processed"
-    assert load_library_image(item_id, prefer_raw=True) == b"raw"
+    saved = load_doodle(item_id)
+    assert (saved["processed"], saved["raw"]) == (b"processed", b"raw")
 
     delete_library_item(item_id)
     assert list_library_items() == []
@@ -85,7 +83,7 @@ def test_record_doodle_marks_new_entries_not_favourite() -> None:
 
 
 def test_legacy_entry_without_favourite_key_counts_as_favourite() -> None:
-    item_id = save_library_item(
+    item_id = record_doodle(
         processed_image=b"processed",
         raw_image=b"raw",
         title="Old save",

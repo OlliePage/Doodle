@@ -81,7 +81,6 @@ def test_an_unknown_code_still_returns_usable_guidance() -> None:
 def test_the_layout_fix_names_a_margin_that_works() -> None:
     entry = guidance_for("no_circles_fit", suggested_margin_mm=6.5)
     assert "6.5" in entry.fix
-    assert "6.5" in entry.action_label
 
 
 def test_the_layout_fix_without_a_suggestion_is_still_useful() -> None:
@@ -135,8 +134,6 @@ def test_a_failed_refinement_reassures_that_nothing_was_lost() -> None:
 def test_ink_warnings_have_guidance() -> None:
     assert guidance_for("too_much_ink").control
     assert guidance_for("too_little_ink").control
-    assert guidance_for("too_much_ink").action_label
-    assert guidance_for("too_little_ink").action_label
 
 
 def test_the_suggested_margin_accounts_for_calibration() -> None:

@@ -25,7 +25,7 @@ from colouring_factory.storage import (
     list_library_items,
     load_doodle,
     record_doodle,
-    save_library_item,
+    set_favourite,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -43,12 +43,16 @@ def isolated(monkeypatch, tmp_path):
 
 
 def _seed(title: str = "Blue dinosaur") -> str:
-    return save_library_item(
+    """One of his favourites."""
+
+    doodle = record_doodle(
         processed_image=ARTWORK,
         raw_image=ARTWORK,
         title=title,
         metadata={"source": "test"},
     )
+    set_favourite(doodle, True)
+    return doodle
 
 
 def _button(at: AppTest, fragment: str):
@@ -228,8 +232,7 @@ def test_deleting_asks_first_and_keep_it_keeps_it() -> None:
     assert not at.exception
     assert len(list_library_items()) == 1
     assert "cannot be undone" in _text(at)
-    # _seed saves through save_library_item, which marks an entry a
-    # favourite, so the confirmation must say so.
+    # _seed saves a favourite, so the confirmation must say so.
     assert "one of your favourites" in _text(at)
 
     at = _button(at, "keep it").click().run()

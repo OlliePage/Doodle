@@ -634,6 +634,8 @@ def test_editing_keeps_the_description_fields() -> None:
 
     aria = load_character(character_id)
     assert (aria.age, aria.never) == ("3", "A fringe")
+
+
 FACE = b"\x89PNG\r\n\x1a\n" + b"close-up bytes"
 
 

@@ -8,7 +8,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from colouring_factory.image_processing import normalise_line_art
-from colouring_factory.models import CircleSheetConfig, FullPageConfig, ProcessingOptions
+from colouring_factory.models import (
+    CircleSheetConfig,
+    FullPageConfig,
+    ProcessingOptions,
+)
 from colouring_factory.pdf_export import (
     create_calibration_pdf,
     create_circle_sheet_pdf,
@@ -25,7 +29,9 @@ def main() -> None:
     raw = (ASSETS / "demo_dinosaur.png").read_bytes()
     clean = normalise_line_art(
         raw,
-        ProcessingOptions(threshold=215, crop_whitespace=True, padding_percent=5, thicken_pixels=0),
+        ProcessingOptions(
+            threshold=215, crop_whitespace=True, padding_percent=5, thicken_pixels=0
+        ),
     )
     (SAMPLES / "sample_cleaned_dinosaur.png").write_bytes(clean)
 

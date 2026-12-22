@@ -111,7 +111,7 @@ def test_sheets_and_portraits_are_counted_in_the_order_they_are_attached() -> No
 
 
 def test_somebody_with_a_sheet_is_drawn_from_it_and_not_from_the_words() -> None:
-    """"Big dark brown eyes" was written for colouring and asks for a cartoon."""
+    """ "Big dark brown eyes" was written for colouring and asks for a cartoon."""
 
     with_sheet = build_character_scene_prompt("at the beach", [ARIA], sheets=[1])
     without = build_character_scene_prompt("at the beach", [ARIA])

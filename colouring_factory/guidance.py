@@ -10,7 +10,6 @@ class Guidance:
     cause: str
     fix: str
     control: str
-    action_label: str = ""
 
 
 _SETTINGS = "the Settings sidebar"
@@ -25,7 +24,6 @@ _ENTRIES: dict[str, Guidance] = {
             "not add a card."
         ),
         control=_CONNECT,
-        action_label="Connect a provider",
     ),
     "authentication": Guidance(
         title="That key was not accepted",
@@ -35,14 +33,12 @@ _ENTRIES: dict[str, Guidance] = {
         ),
         fix="Create a fresh key on the provider's site and paste it again.",
         control=_CONNECT,
-        action_label="Replace the key",
     ),
     "billing": Guidance(
         title="The provider has no credit",
         cause="The key works, but the account has no billing method or no remaining balance.",
         fix="Add billing or top up the account, then try the same key again.",
         control=_CONNECT,
-        action_label="Open billing",
     ),
     "verification": Guidance(
         title="The account is not yet verified",
@@ -52,14 +48,12 @@ _ENTRIES: dict[str, Guidance] = {
         ),
         fix="Finish verification on the provider's site, then use the same key again.",
         control=_CONNECT,
-        action_label="Open the provider",
     ),
     "permission": Guidance(
         title="That key cannot generate images",
         cause="The key is recognised, but its permissions exclude image generation.",
         fix="Create a key with image permissions, or use an unrestricted one.",
         control=_CONNECT,
-        action_label="Replace the key",
     ),
     "rate_limit": Guidance(
         title="The provider is asking you to slow down",
@@ -94,7 +88,6 @@ _ENTRIES: dict[str, Guidance] = {
         cause="The saved provider is not one Doodle knows about, probably from an older version.",
         fix="Choose a provider again.",
         control=_SETTINGS,
-        action_label="Choose a provider",
     ),
     "model_gone": Guidance(
         title="That drawing model has been withdrawn",
@@ -188,14 +181,12 @@ _ENTRIES: dict[str, Guidance] = {
         ),
         fix="Lower the black and white threshold, or choose a simpler picture.",
         control="Black/white threshold, in Step 2",
-        action_label="Lower the threshold",
     ),
     "too_little_ink": Guidance(
         title="Almost no line work survived",
         cause="The threshold is discarding lines that are too faint to register as black.",
         fix="Raise the black and white threshold until the outlines return.",
         control="Black/white threshold, in Step 2",
-        action_label="Raise the threshold",
     ),
     "pdf_failed": Guidance(
         title="The PDF could not be built",
@@ -208,7 +199,6 @@ _ENTRIES: dict[str, Guidance] = {
         cause="The chosen provider can draw a new picture but not modify an existing one.",
         fix="Switch provider, or draw a new picture with the change described in the idea.",
         control=_SETTINGS,
-        action_label="Choose a provider",
     ),
     "edit_failed": Guidance(
         title="The change could not be made",
@@ -280,7 +270,6 @@ def guidance_for(code: str, **context: Any) -> Guidance:
             cause=entry.cause,
             fix=f"An outer margin of {margin:g} mm would leave room for at least one badge.",
             control=entry.control,
-            action_label=f"Set the margin to {margin:g} mm",
         )
 
     return entry
