@@ -83,6 +83,8 @@ def test_the_planner_knows_the_shape_and_the_kind_of_picture(monkeypatch) -> Non
         '["just a sentence"]',
         '[{"faces": "Aria: laughing."}]',
         '[{"layout": "only one"}]',
+        '[{"layout": null}, {"layout": "Aria sits."}]',
+        '[{"layout": " "}, {"layout": "Aria sits."}]',
     ],
 )
 def test_a_bad_answer_leaves_the_scene_unplanned_and_says_so(

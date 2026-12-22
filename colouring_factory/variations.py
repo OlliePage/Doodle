@@ -360,13 +360,16 @@ class Staging:
 
 def _staging_objects(reply: str) -> list[Staging]:
     payload = json.loads(reply[reply.index("[") : reply.rindex("]") + 1])
-    return [
+    staged = [
         Staging(
-            layout=str(entry["layout"]).strip(),
+            layout=str(entry["layout"] or "").strip(),
             faces=str(entry.get("faces") or "").strip(),
         )
         for entry in payload
     ]
+    if not all(staging.layout for staging in staged):
+        raise ValueError("A scene came back without a layout.")
+    return staged
 
 
 def stage_scenes(
