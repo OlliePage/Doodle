@@ -16,5 +16,5 @@ inline: the steps share `app.py` and are judged by looking at drawings.
 - [x] Colouring pages and portraits of people traced from pencil
 - [x] Sunglasses, hands, face paint and the wrong person spotted in photos
 - [x] Say whether the photos or the drawing are at fault
-- [ ] Real drawings: one person, a group, an adult
-- [ ] Full suite, reference docs, merge
+- [x] Real drawings: one person, a group, an adult
+- [x] Full suite, reference docs, merge
