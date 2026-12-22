@@ -402,6 +402,7 @@ ONE_OF_EACH_RULE = (
     "of the same character, such as twins, copies or a reflection."
 )
 
+
 def _layout_line(layout: str) -> str:
     """Where everything is, from variations.stage_scenes. It sits right under
     the idea, ahead of every rule about how to draw."""

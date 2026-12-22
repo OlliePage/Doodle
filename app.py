@@ -5892,8 +5892,6 @@ def _build_generation_plan(idea: str) -> None:
             idea = _dropped_picture_idea()
             st.session_state.generation_idea = idea
 
-    # One alternative needs no plan: the brief exists to pull several
-    # drawings of one idea apart from each other.
     chosen = _cast_for_drawing()
     dropped = _dropped_picture()
     # Whoever plans the scenes cannot see a dropped picture, so they are told
@@ -5905,6 +5903,9 @@ def _build_generation_plan(idea: str) -> None:
         if dropped and shown and not wordless
         else ""
     )
+
+    # One alternative needs no brief: it exists to pull several drawings of one
+    # idea apart from each other.
     briefs = [""]
     if wanted > 1:
         briefs = list(
