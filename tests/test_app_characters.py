@@ -1985,11 +1985,11 @@ def test_two_photos_both_reach_the_portrait_and_both_are_kept(monkeypatch) -> No
     ]
 
 
-def test_a_fourth_photo_is_refused_before_anything_is_drawn(monkeypatch) -> None:
+def test_a_seventh_photo_is_refused_before_anything_is_drawn(monkeypatch) -> None:
     calls = _capture_refine(monkeypatch)
     at = _characters_screen()
     at.get("file_uploader")[0].set_value(
-        [(f"{n}.png", BIG_FRONT, "image/png") for n in range(4)]
+        [(f"{n}.png", BIG_FRONT, "image/png") for n in range(7)]
     )
     at.text_input(key="character_name").set_value("Naomi").run()
     at = _press(at, label="Draw them")
@@ -1997,7 +1997,7 @@ def test_a_fourth_photo_is_refused_before_anything_is_drawn(monkeypatch) -> None
     assert not at.exception
     assert not calls, "a portrait was paid for with a photo too many"
     assert not list_characters()
-    assert "three" in " ".join(str(e.value) for e in at.error).lower()
+    assert "six" in " ".join(str(e.value) for e in at.error).lower()
 
 
 def _captions(at: AppTest) -> str:

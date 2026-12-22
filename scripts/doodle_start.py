@@ -37,6 +37,9 @@ RUNTIME_IMPORTS = (
     "fitz",
     "pypdf",
     "watchdog",
+    # Without it Doodle still draws people, but from whole photos, so a
+    # missing copy would show up only as worse likenesses.
+    *(("Vision",) if sys.platform == "darwin" else ()),
 )
 
 PROVIDERS = ("openai", "google", "recraft")

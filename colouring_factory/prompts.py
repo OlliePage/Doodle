@@ -9,6 +9,9 @@ from textwrap import dedent, indent
 class StylePreset:
     label: str
     instruction: str
+    # Greys and texture rather than outlines to colour. The clean-up that
+    # turns a drawing pure black and white has to leave these alone.
+    shaded: bool = False
 
 
 # What KIND of picture, which is a different question from how detailed it is.
@@ -27,12 +30,18 @@ class StylePreset:
 # leads, so it has to be the one that changes nothing.
 DEFAULT_STYLE = "A scene"
 
+# Not a colouring page at all: a fully shaded drawing to keep, in the hand of
+# the character sheets (Ollie, 21 December 2026, on seeing Aria's). It shares
+# who is in the picture with every other style and none of the line rules.
+PENCIL_STYLE = "Lifelike pencil"
+
 STYLE_PRESETS: dict[str, StylePreset] = {
     # No instruction at all. The age setting already carries region count, line
     # weight and texture at every rung, so a scene needs nothing added; the
     # builders omit the Style profile line entirely rather than sending a
     # labelled blank.
     DEFAULT_STYLE: StylePreset(label=DEFAULT_STYLE, instruction=""),
+    PENCIL_STYLE: StylePreset(label=PENCIL_STYLE, instruction="", shaded=True),
     "Just the things": StylePreset(
         label="Just the things",
         instruction=(
@@ -341,6 +350,58 @@ DROPPED_PICTURE_RULE = (
     "draw the thing it shows, freshly, as a colouring-book illustration."
 )
 
+# A colouring page of a real person is made in two steps: the scene in lifelike
+# pencil, then a tracing of that. Asked for clean outlines straight from the
+# character sheets, the model drew a new and rounder child each time. Ollie, 21
+# December 2026: "these cartoons of Aria dont look like her at all, even if the
+# hyperrealistic handdrawn ones are a spitting image". Measured against the
+# pencil, her features moved 3% of the width of her face drawn direct and about
+# half that traced.
+TRACED_FACE_RULE = (
+    "The faces are real people whose family must know them at a glance, so "
+    "trace each head exactly: the same size, position and tilt, the same "
+    "outline of cheeks, jaw and chin, the same eyes, eyelids, eyebrows, nose, "
+    "lips, teeth and ears, each precisely where it is and precisely the size it "
+    "is in the pencil drawing. Do not redesign, tidy, prettify, round, enlarge "
+    "or simplify any feature.\n"
+    "Eyes decide whether this is the same person. Open them exactly as far as "
+    "the pencil does: eyes narrowed by a smile stay narrow, with the lids "
+    "covering as much of the iris as they do now, and the whites no larger. "
+    "Draw each iris at its real size with a ring, a small pupil and a "
+    "highlight, never as a solid black disc.\n"
+    "Inside a face use very fine lines, much finer than the outline of the "
+    "head, and only where they carry the likeness: the fold above each eye and "
+    "the soft line below it, the sides and tip of the nose, the lips and the "
+    "line under the lower lip, a crease beside the mouth or the lines of an "
+    "older face where the pencil has them. Draw eyebrows as short fine hairs in "
+    "their real shape, thickness and lightness.\n"
+    "Draw hair in its real shape, parting, length and thickness. Long or wavy "
+    "hair is an outline with a moderate number of clean flowing locks, closed "
+    "and left white to colour, not masses of separate strands. Cropped or thin "
+    "hair is its close outline with a few short marks along the way it grows, "
+    "never curls it does not have."
+)
+
+# School friends in two scenes of 5 December 2026 all had Aria's face, because
+# hers was the only one the model had been shown.
+EVERYONE_ELSE_RULE = (
+    "Anybody else in the picture is somebody else entirely. Give each of them "
+    "a different face shape, eyes and nose, and a different hair colour, "
+    "texture, length and style, from the people named above and from one "
+    "another. Side by side they must not pass for brothers, sisters or twins "
+    "of a named person unless the scene says they are."
+)
+
+# Ollie's standing rule, 21 December 2026: never the same character twice in a
+# scene unless the idea asks for it. It goes into every scene Doodle draws,
+# cast or no cast, first drawing or change.
+ONE_OF_EACH_RULE = (
+    "Show one single moment, with each character in it once. Nobody, named or "
+    "invented, appears a second time anywhere in the picture, the background "
+    "included. The only exception is a scene that itself asks for more than one "
+    "of the same character, such as twins, copies or a reflection."
+)
+
 GENERIC_FACE_REFUSAL = (
     "A generic cartoon child with large round eyes and a button nose is the "
     "wrong answer and will be rejected."
@@ -560,6 +621,16 @@ ORDINALS = (
 )
 
 
+def _listed(names: Sequence[str]) -> str:
+    return (
+        f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
+    )
+
+
+def _ordinal(position: int) -> str:
+    return ORDINALS[position] if position < len(ORDINALS) else f"number {position + 1}"
+
+
 def _style_line(style: StylePreset) -> str:
     """The Style profile line, or nothing at all.
 
@@ -585,6 +656,114 @@ def _spliced(text: str) -> str:
     return indent(text, "    ")
 
 
+PENCIL_FINISH = (
+    "Hand-drawn throughout in graphite pencil with full, soft tonal shading, "
+    "like the finest lifelike pencil portraiture: skin modelled in smooth "
+    "gradations, hair in fine flowing strokes, light and shadow falling across "
+    "the whole scene, and cloth, wood, leaves, fur and stone each with their own "
+    "texture. The setting is drawn as fully as whoever is in it. Neutral greys "
+    "on clean white paper, from bright white highlights to near black, light "
+    "enough overall to print well. It is unmistakably a pencil drawing on "
+    "paper, not a photograph. No colour, words, letters, numbers, logos, "
+    "signatures or border."
+)
+
+# The likeness rules the outline styles use are mostly about lines, and a
+# shaded drawing needs the opposite: the sheets are already in its hand.
+PENCIL_LIKENESS_RULE = (
+    "Whoever the attached pictures show has to be known at a glance by the "
+    "people who love them. For each one, turn the head whichever way the scene "
+    "needs, find the nearest view among their pictures, and draw that same head "
+    "with the same care and finish: the same outline of face and jaw, the same "
+    "eyes, lids and eye spacing, eyebrows, nose, lips, teeth, chin, ears, "
+    "hairline and hair, at their real age. Do not redesign or prettify them, "
+    "make them slimmer or younger, or enlarge the eyes. Where one of them is "
+    "shown as an outline drawing, keep its face and give it full shading.\n"
+    "A character sheet shows one person several times: draw each person once. "
+    "Clothes there are only a plain T-shirt, so dress them for the scene, in "
+    "ordinary everyday clothes. Bodies and heads have real proportions for "
+    "their age."
+)
+PENCIL_DROPPED_RULE = (
+    "The picture the reader supplied shows the subject of this drawing. Read "
+    "its shape, its markings, its wear and everything else that makes it that "
+    "particular one, and draw that same thing into the scene. Do not copy its "
+    "background, lighting or framing."
+)
+
+
+# For the pencil drawing a colouring page is traced from. Nobody sees it, so its
+# care goes on the people, and the rest stays simple enough to trace.
+_DRAFT_FINISH = (
+    "Hand-drawn in graphite pencil. Give the people the finest lifelike finish: "
+    "skin modelled in smooth gradations, every feature crisp and clear, hair in "
+    "fine flowing strokes. Draw clothes, objects and the setting more simply, "
+    "in light tone with clear, separate edges, so that every shape could be "
+    "traced. Neutral greys on clean white paper. It is unmistakably a pencil "
+    "drawing on paper, not a photograph. No colour, words, letters, numbers, "
+    "logos, signatures or border."
+)
+
+
+def _draft_composition(style: StylePreset, level: DetailLevel, target_rule: str) -> str:
+    detail = (
+        "give clothes, objects and surfaces plenty of real detail"
+        if level.is_grown_up
+        else f"choose what is in it to suit them. {level.regions}"
+    )
+    return " ".join(
+        part
+        for part in (
+            target_rule,
+            style.instruction,
+            "Whoever the scene is about is large and in the foreground, with their "
+            "face clear and unobstructed.",
+            f"A colouring page for {level.reader} will be traced from this drawing, "
+            f"so {detail}",
+        )
+        if part
+    )
+
+
+def _pencil_prompt(
+    scene: str,
+    *,
+    target: str,
+    introductions: Sequence[str] = (),
+    rules: Sequence[str] = (),
+    faces: str = "",
+    extra_instructions: str = "",
+    composition: str = "",
+    finish: str = PENCIL_FINISH,
+) -> str:
+    """Any scene as a lifelike pencil drawing. Nothing about readers' ages,
+    regions or line weights applies to a drawing nobody is going to colour;
+    `composition` carries what a draft for tracing has to know."""
+
+    composition = composition or (
+        TARGET_RULES[target]
+        if target == "Round badge"
+        else "One clear moment filling the page. Whoever the scene is about is "
+        "large and in the foreground, with their face clear and unobstructed, "
+        "and the place around them can be seen. Nothing important is cropped by "
+        "the edge of the paper."
+    )
+    parts = [
+        "Create one original, finished, lifelike pencil illustration.",
+        f"Scene: {scene}",
+    ]
+    if introductions:
+        parts.append("Who is in it:\n" + "\n".join(introductions))
+    if faces.strip():
+        parts.append(f"Their faces in this scene: {faces.strip()}")
+    parts += [*rules, ONE_OF_EACH_RULE]
+    parts.append(f"Composition: {composition}")
+    if extra_instructions.strip():
+        parts.append(f"Additional direction: {extra_instructions.strip()}")
+    parts.append(finish)
+    return "\n\n".join(parts)
+
+
 def build_colouring_prompt(
     concept: str,
     age_profile: str = "2-3 years",
@@ -602,6 +781,10 @@ def build_colouring_prompt(
     scene = variation_brief.strip() or concept
 
     style = STYLE_PRESETS.get(style_name, STYLE_PRESETS[DEFAULT_STYLE])
+    if style.shaded:
+        return _pencil_prompt(
+            scene, target=target, extra_instructions=extra_instructions
+        )
     level = DETAIL_LEVELS.get(age_profile, DETAIL_LEVELS[DEFAULT_LEVEL])
     target_rule = TARGET_RULES.get(target, TARGET_RULES["Flexible"])
 
@@ -609,6 +792,8 @@ def build_colouring_prompt(
     Create an original black-and-white colouring-book illustration for {level.reader}.
 
     Scene: {scene}
+
+{_spliced(ONE_OF_EACH_RULE)}
 
     Visual rules:
 {_spliced(VISUAL_RULES)}
@@ -631,8 +816,13 @@ def build_refinement_prompt(
     style_name: str = DEFAULT_STYLE,
     age_profile: str = "2-3 years",
     target: str = "A4 page",
+    cast: Sequence[str] = (),
 ) -> str:
     """Wrap a change request in the same rules the original drawing obeyed.
+
+    `cast` names whoever is in the picture and has reference pictures attached
+    after it. The whole page is redrawn for even a small change, and without
+    them a face that was right drifted towards a stranger's.
 
     Sent bare, an instruction loses the colouring-book contract and comes back
     shaded or grey, because nothing tells the model the picture is line art
@@ -647,14 +837,43 @@ def build_refinement_prompt(
     level = DETAIL_LEVELS.get(age_profile, DETAIL_LEVELS[DEFAULT_LEVEL])
     target_rule = TARGET_RULES.get(target, TARGET_RULES["Flexible"])
 
+    cast_line = (
+        "The first attached picture is the drawing to change. The others only "
+        f"show what {_listed(cast)} really look like, on character sheets or "
+        "close up: keep each face exactly theirs, and add nothing else from "
+        "those pictures."
+        if cast
+        else ""
+    )
+    faces_line = (
+        " Trace every face from the first picture line for line, in the same very "
+        "fine lines, unless the change is about that face."
+        if cast
+        else ""
+    )
+    if style.shaded:
+        parts = [
+            "Change this pencil drawing as described, and change nothing else.",
+            cast_line,
+            f"Requested change: {instruction}",
+            "Leave every other part of it unchanged: the same characters, faces, "
+            "poses, clothes, props, background, light and composition.",
+            ONE_OF_EACH_RULE,
+            PENCIL_FINISH,
+        ]
+        return "\n\n".join(part for part in parts if part)
+
     prompt = f"""
     Change this black-and-white colouring-book illustration as described, and
     change nothing else.
+{_spliced(cast_line)}
 
     Requested change: {instruction}
 
     Leave every other part of the scene unchanged: the same characters, poses,
-    props, background and composition.
+    props, background and composition.{faces_line}
+
+{_spliced(ONE_OF_EACH_RULE)}
 
     Visual rules, which the changed picture must still obey:
 {_spliced(VISUAL_RULES)}
@@ -766,8 +985,16 @@ def build_character_scene_prompt(
     variation_brief: str = "",
     faces: str = "",
     close_ups: Sequence[int] = (),
+    sheets: Sequence[int] = (),
 ) -> str:
     """A scene starring saved characters, drawn from their reference pictures.
+
+    `sheets` counts, per character in cast order, the character sheets (angles,
+    then expressions) attached in place of that character's portrait. Their
+    written description is then left out: it was drafted for colouring, and
+    "big dark brown eyes" asks for the very cartoon the sheet rules out. With
+    anybody drawn from sheets this asks for a pencil drawing whatever the
+    style, and build_traced_page_prompt turns that into the colouring page.
 
     `close_ups` counts, per character in cast order, the face close-ups cut
     from their photographs that are attached after every other picture.
@@ -803,10 +1030,31 @@ def build_character_scene_prompt(
     # ordinal is the only thing telling the model which face belongs to which
     # name.
     introductions = []
-    for index, (name, kind, marks, appearance) in enumerate(characters):
-        ordinal = ORDINALS[index] if index < len(ORDINALS) else f"number {index + 1}"
-        article = _KIND_ARTICLES.get(kind, "character")
-        line = f"The {ordinal} picture is Doodle's drawing of {name}, a {article}."
+    sheet_counts = [
+        sheets[index] if index < len(sheets) else 0 for index in range(len(characters))
+    ]
+    position = 0
+    for (name, kind, marks, appearance), count in zip(characters, sheet_counts):
+        if count:
+            line = (
+                f"The {_ordinal(position)} picture is {name}'s character sheet: "
+                f"pencil studies of {name}'s head from the front, from both "
+                "sides and in profile."
+            )
+            if count > 1:
+                line += (
+                    f" The {_ordinal(position + 1)} picture is {name}'s "
+                    "expression sheet: how that same face moves."
+                )
+            position += count
+            appearance = ""
+        else:
+            article = _KIND_ARTICLES.get(kind, "character")
+            line = (
+                f"The {_ordinal(position)} picture is Doodle's drawing of {name}, "
+                f"a {article}."
+            )
+            position += 1
         if marks.strip():
             line += f" {marks.strip()}"
         if appearance.strip():
@@ -818,10 +1066,8 @@ def build_character_scene_prompt(
     # words are the only thing binding a picture to what it shows, so the two
     # orders cannot be allowed to drift apart.
     if dropped_appearance is not None:
-        index = len(characters)
-        ordinal = ORDINALS[index] if index < len(ORDINALS) else f"number {index + 1}"
         line = (
-            f"The {ordinal} picture is one the reader dropped onto the page. "
+            f"The {_ordinal(position)} picture is one the reader dropped onto the page. "
             "What it shows is the subject of this drawing."
         )
         if dropped_appearance.strip():
@@ -843,20 +1089,49 @@ def build_character_scene_prompt(
             + "."
         )
 
-    likeness_block = _spliced(SCENE_LIKENESS_RULE)
-    # Only when there is a cast: this rule asserts the attached picture is a
-    # line drawing Doodle already made, which is false of a dropped photograph.
-    if characters:
-        likeness_block += "\n\n" + _spliced(PORTRAIT_MATCH_RULE)
+    kind_rules = []
     if any(kind == "person" for _, kind, _, _ in characters):
-        likeness_block += "\n\n" + _spliced(SAME_FACE_RULE)
-    if dropped_appearance is not None:
-        likeness_block += "\n\n" + _spliced(DROPPED_PICTURE_RULE)
-    likeness_block += "\n\n" + _spliced(POSE_FREEDOM_RULE)
+        kind_rules.append(EVERYONE_ELSE_RULE)
     if any(kind == "toy" for _, kind, _, _ in characters):
-        likeness_block += "\n\n" + _spliced(TOY_LIKENESS_RULE)
+        kind_rules.append(TOY_LIKENESS_RULE)
     if any(kind == "character" for _, kind, _, _ in characters):
-        likeness_block += "\n\n" + _spliced(NAMED_CHARACTER_RULE)
+        kind_rules.append(NAMED_CHARACTER_RULE)
+
+    if style.shaded or any(sheet_counts):
+        rules = [PENCIL_LIKENESS_RULE] if characters else []
+        if dropped_appearance is not None:
+            rules.append(PENCIL_DROPPED_RULE)
+        return _pencil_prompt(
+            scene,
+            target=target,
+            introductions=introductions,
+            rules=[*rules, *kind_rules],
+            faces=faces,
+            extra_instructions=extra_instructions,
+            **(
+                {}
+                if style.shaded
+                else {
+                    "composition": _draft_composition(style, level, target_rule),
+                    "finish": _DRAFT_FINISH,
+                }
+            ),
+        )
+
+    rules = [SCENE_LIKENESS_RULE]
+    # Only when somebody is drawn from a portrait: this rule asserts the
+    # attached picture is a line drawing Doodle already made, which is false of
+    # a dropped photograph.
+    if characters:
+        rules.append(PORTRAIT_MATCH_RULE)
+    if any(kind == "person" for _, kind, _, _ in characters):
+        rules.append(SAME_FACE_RULE)
+    if dropped_appearance is not None:
+        rules.append(DROPPED_PICTURE_RULE)
+    rules.append(POSE_FREEDOM_RULE)
+    likeness_block = "\n\n".join(
+        _spliced(rule) for rule in [*rules, *kind_rules, ONE_OF_EACH_RULE]
+    )
 
     # The face exemption goes after the profile lines rather than before them.
     # Proved on 2026-08-31 by drawing the same scene both ways with the same
@@ -915,6 +1190,68 @@ def build_character_scene_prompt(
         prompt += f"\nAdditional direction: {extra_instructions.strip()}\n"
 
     return dedent(prompt).strip()
+
+
+_TRACING = (
+    "by tracing it in black ink, as if it lay under this sheet on a light box. "
+    "This is a tracing, not a new drawing"
+)
+
+
+def build_traced_page_prompt(
+    people: Sequence[str],
+    *,
+    age_profile: str = "2-3 years",
+    style_name: str = DEFAULT_STYLE,
+    target: str = "A4 page",
+) -> str:
+    """A pencil drawing of a scene, turned into the colouring page.
+
+    The pencil drawing is attached first, then one character sheet for each of
+    `people` in that order.
+    """
+
+    style = STYLE_PRESETS.get(style_name, STYLE_PRESETS[DEFAULT_STYLE])
+    level = DETAIL_LEVELS.get(age_profile, DETAIL_LEVELS[DEFAULT_LEVEL])
+    sheets = "; ".join(
+        f"the {_ordinal(position)} is {name}'s"
+        for position, name in enumerate(people, start=1)
+    )
+    against = (
+        "\n\nThe first attached picture is the pencil drawing to trace. The rest "
+        f"are character sheets: {sheets}. They are only there to check each traced "
+        "face against, and nothing on them is to be added to the page."
+        if people
+        else ""
+    )
+    corners = f"\n\n{TARGET_RULES[target]}" if target == "Round badge" else ""
+    return (
+        f"Turn the attached pencil drawing into a colouring-book page {_TRACING}: "
+        "the same composition, the same people and things in the same places and "
+        f"poses, nobody added and nobody left out.{against}\n\n"
+        f"{TRACED_FACE_RULE}\n\n"
+        f"Everything that is not a face becomes clean, closed outlines that "
+        f"{level.reader} can colour: clothes, bodies, animals, furniture and "
+        "scenery as clear shapes, with shading, texture and tiny background "
+        f"clutter left out.{corners}\n\n"
+        f"Visual rules:\n{VISUAL_RULES}\n\n"
+        "These profiles are for everything except the faces and hair:\n"
+        f"{_style_line(style).strip()}{chr(10) if style.instruction else ''}"
+        f"Reader profile: {level.regions}\n"
+        f"Line profile: {level.line_rule}\n"
+        f"Detail profile: {level.texture_rule}"
+    )
+
+
+def build_traced_portrait_prompt(name: str) -> str:
+    """One head cut from a character sheet, turned into the outline portrait."""
+
+    return (
+        f"Turn the attached pencil portrait of {name} into a colouring-book "
+        f"portrait {_TRACING}.\n\n{TRACED_FACE_RULE}\n\n"
+        "Clothes are plain outlines. Leave the background and all four corners "
+        f"completely white.\n\nVisual rules:\n{VISUAL_RULES}"
+    )
 
 
 # Pairing draws one scene twice so a parent and a child can colour the same
@@ -1205,6 +1542,101 @@ def build_character_portrait_prompt(
     return dedent(prompt).strip()
 
 
+# The likeness is made here, once, and carefully. Everything after copies it.
+# Pencil and tone on purpose: a line portrait has no cheeks, no bridge to the
+# nose and no lids, and scenes copied from one on 5 December 2026 lost the
+# child. It stays a drawing throughout and never imitates a photograph.
+_STUDY_LIKENESS = (
+    "Before drawing, study what makes this face theirs and nobody else's: the "
+    "outline of the face and jaw, how high the forehead is, the exact shape, "
+    "tilt and spacing of the eyes and their lids, the thickness, height and "
+    "angle of the eyebrows, the width and tip of the nose, the shape of the "
+    "lips and the gap between nose and mouth, the teeth, the cheeks, the chin, "
+    "the ears, the lines of the skin at their real age, and the hairline. Study "
+    "the hair as closely: its real length all over, how thick or thin it grows, "
+    "where the scalp shows through, and whether it lies flat, waves or curls. "
+    "Cropped hair stays cropped and thin hair stays thin. Draw all of it true to "
+    "the photographs, neither prettier, younger, rounder nor more even than it "
+    "is. If a written description disagrees with the photographs, the "
+    "photographs are right. Their family must know them at once."
+)
+_STUDY_STYLE = (
+    "Hand-drawn in graphite pencil with soft tonal shading that shows the form "
+    "of the face, on plain white paper. It is clearly a pencil drawing, not a "
+    "photograph. No words, labels, numbers, lines or borders."
+)
+
+
+def _correction_line(correction: str) -> str:
+    correction = correction.strip()
+    return (
+        "\n\nThe last attached picture is the previous attempt at this sheet. "
+        "Somebody who knows them well looked at it and said this, so put that "
+        f"right and keep whatever already matches the photographs: {correction}"
+        if correction
+        else ""
+    )
+
+
+def build_angle_sheet_prompt(
+    name: str,
+    brief: str = "",
+    *,
+    close_ups: int = 1,
+    correction: str = "",
+) -> str:
+    """The model sheet a games studio draws before building a character: one
+    head from four sides, from which every scene takes the angle it needs."""
+
+    pictures = (
+        f"The first {close_ups} attached pictures are close-up photographs of one "
+        f"real person, {name}, from different angles or on different days."
+        if close_ups > 1
+        else f"The first attached picture is a close-up photograph of one real "
+        f"person, {name}."
+    )
+    known = f" {brief.strip()}" if brief.strip() else ""
+    return (
+        f"{pictures}{known}\n\n{_STUDY_LIKENESS}{_correction_line(correction)}\n\n"
+        "Draw their character model sheet, the kind a games studio makes before "
+        "building a character. Four drawings of the same head and shoulders in "
+        "one row, the same size, evenly spaced, not touching, lined up at eye "
+        "level: first, facing straight ahead; second, turned part way towards "
+        "the left edge of the paper; third, a full side profile facing the left "
+        "edge of the paper; fourth, turned part way towards the right edge of "
+        "the paper. A calm, easy expression with the mouth closed, neither stern "
+        "nor sad. A plain round-neck T-shirt. Hair worn as in the photographs, "
+        "with glasses only if the photographs show them. Add nothing the "
+        f"photographs do not show.\n\n{_STUDY_STYLE}"
+    )
+
+
+def build_expression_sheet_prompt(name: str, *, close_ups: int = 1) -> str:
+    """Six expressions on the face the angle sheet settled, so a scene can ask
+    for a laugh or a frown without inventing how this person does it."""
+
+    photographs = (
+        "The others are close-up photographs of them"
+        if close_ups > 1
+        else "The second is a close-up photograph of them"
+    )
+    return (
+        f"The first attached picture is the character model sheet of one real "
+        f"person, {name}, drawn from four sides. {photographs}.\n\n"
+        "Draw their expression sheet in the same hand: six drawings of this same "
+        "head and shoulders in two rows of three, the same size, evenly spaced, "
+        "not touching, facing the front or turned very slightly. Top row: a warm "
+        "natural smile; laughing out loud with the eyes creased; amazed, eyes "
+        "wide and mouth a small round oh. Bottom row: concentrating, looking "
+        "down at something; worried and a little sad; a cheeky lopsided grin.\n\n"
+        "Every head is exactly the person on the model sheet. The bones of the "
+        "face, the eye spacing, nose, eyebrows, teeth, ears, hairline and hair "
+        "never change; only the muscles move, the way their own face moves in "
+        "the photographs. Make each expression bold enough to read at a glance."
+        f"\n\n{_STUDY_STYLE}"
+    )
+
+
 def build_paired_sheet_prompt(
     concept: str,
     characters: Sequence[tuple[str, str, str, str]] = (),
@@ -1263,8 +1695,13 @@ def build_paired_sheet_prompt(
             + "\n"
         )
 
+    first = (
+        " It is the first attached picture; the others show who is in it."
+        if characters
+        else ""
+    )
     prompt = f"""
-    Redraw the attached colouring page for {level.reader}.
+    Redraw the attached colouring page for {level.reader}.{first}
 
     It is a drawing of this scene: {concept}
 {cast_block}

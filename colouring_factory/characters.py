@@ -43,6 +43,10 @@ class Character:
     usually: str = ""
     never: str = ""
     other: str = ""
+    # Whether their photos were good enough when they were last drawn: "good",
+    # "weak", or empty for anybody never checked. With what would help, if weak.
+    photos: str = ""
+    photo_advice: str = ""
 
 
 DETAIL_FIELDS = ("age", "height", "usually", "never", "other")
@@ -138,11 +142,12 @@ def _sweep_stray_saves(root: Path) -> None:
 
 
 # One photo is one angle and one expression standing in for a whole person, so
-# a portrait may be drawn from up to three (Ollie, 2 December 2026). The first
+# a portrait may be drawn from several: three from 2 December 2026, six from 21
+# December, when the photo check began asking for other angles. The first
 # stays photo.png, which everything older already reads; the rest sit beside it
-# as photo-2.png and photo-3.png, so a character saved with one photo needs no
+# as photo-2.png, photo-3.png and so on, so a character saved with one photo needs no
 # migration.
-MAX_PHOTOS = 3
+MAX_PHOTOS = 6
 
 
 # Head-and-shoulders crops of the photos, one per photo whose face was
@@ -163,6 +168,36 @@ def load_character_faces(character_id: str) -> tuple[bytes, ...]:
         for name in _FACE_NAMES
         if (folder / name).exists()
     )
+
+
+# A person's character sheets: shaded pencil studies of their head from four
+# sides, and of six expressions, which every scene is drawn from. Absent for a
+# toy, and for anyone saved before 21 December 2026 until they are redrawn.
+_SHEET_NAMES = ("angles.png", "expressions.png")
+
+
+def load_character_sheets(character_id: str) -> tuple[bytes, ...]:
+    """The sheets on file, angles first. Expressions never come alone: they are
+    drawn from the angles and mean little without them."""
+
+    folder = _folder_for(character_id)
+    sheets = []
+    for name in _SHEET_NAMES:
+        if not (folder / name).exists():
+            break
+        sheets.append((folder / name).read_bytes())
+    return tuple(sheets)
+
+
+def _write_sheets(folder: Path, sheets: Sequence[bytes]) -> None:
+    if len(sheets) > len(_SHEET_NAMES) or not all(sheets):
+        raise ValueError("A character has at most an angle and an expression sheet.")
+    for name, sheet in zip(_SHEET_NAMES, sheets):
+        (folder / name).write_bytes(sheet)
+    # An expression sheet drawn from an older angle sheet is a second opinion
+    # of the same face, and two opinions average into neither.
+    for name in _SHEET_NAMES[len(sheets) :]:
+        (folder / name).unlink(missing_ok=True)
 
 
 def _write_faces(folder: Path, faces: Sequence[bytes]) -> None:
@@ -202,6 +237,7 @@ def save_character(
     never: str = "",
     other: str = "",
     faces: Sequence[bytes] = (),
+    sheets: Sequence[bytes] = (),
 ) -> str:
     name = name.strip()
     if not name:
@@ -227,6 +263,7 @@ def save_character(
             (staging / _extra_photo_name(position)).write_bytes(extra)
         (staging / "portrait.png").write_bytes(portrait)
         _write_faces(staging, faces)
+        _write_sheets(staging, sheets)
         (staging / "character.json").write_text(
             json.dumps(
                 {
@@ -298,10 +335,31 @@ def update_character(
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def update_character_portrait(character_id: str, portrait: bytes) -> None:
-    """Replace a character's portrait, the photograph and everything else
+def note_photo_check(character_id: str, *, good: bool, advice: str = "") -> None:
+    """Remember whether somebody's photos are good enough, so that a poor
+    likeness later can be put down to the photos or to the drawing."""
+
+    path = _folder_for(character_id) / "character.json"
+    try:
+        payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise FileNotFoundError(f"Character {character_id} was not found.") from exc
+    payload["photos"] = "good" if good else "weak"
+    payload["photo_advice"] = "" if good else advice
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def update_character_portrait(
+    character_id: str,
+    portrait: bytes,
+    *,
+    sheets: Sequence[bytes] = (),
+    faces: Sequence[bytes] = (),
+) -> None:
+    """Replace a character's drawings, the photograph and everything else
     about them left untouched — the redraw half of the repair, for when a
-    drawing misses rather than the words describing it."""
+    drawing misses rather than the words describing it. The sheets and
+    close-ups on file stay unless the redraw made new ones."""
 
     if not portrait:
         raise ValueError("A character needs a portrait.")
@@ -309,6 +367,10 @@ def update_character_portrait(character_id: str, portrait: bytes) -> None:
     if not folder.exists():
         raise FileNotFoundError(f"Character {character_id} was not found.")
     (folder / "portrait.png").write_bytes(portrait)
+    if sheets:
+        _write_sheets(folder, sheets)
+    if faces:
+        _write_faces(folder, faces)
 
 
 def _read(folder: Path) -> Character | None:
@@ -339,6 +401,8 @@ def _read(folder: Path) -> Character | None:
         # blank default is the ordinary case, not a corrupt record.
         appearance=str(payload.get("appearance", "")),
         **{field: str(payload.get(field, "")) for field in DETAIL_FIELDS},
+        photos=str(payload.get("photos", "")),
+        photo_advice=str(payload.get("photo_advice", "")),
     )
 
 

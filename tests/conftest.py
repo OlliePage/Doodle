@@ -12,6 +12,15 @@ def _isolated_doodle_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
 
 
 @pytest.fixture(autouse=True)
+def _no_face_detector(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Apple's detector exists only on a Mac, and plain colour test photos have
+    # no faces for it to find. Tests of the photo check plant their own.
+    from colouring_factory import faces
+
+    monkeypatch.setattr(faces, "Vision", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_model_check(monkeypatch: pytest.MonkeyPatch) -> None:
     # The homepage asks OpenAI for its models' end dates once a day, and tests
     # open the homepage with fake keys.

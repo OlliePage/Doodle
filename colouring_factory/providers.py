@@ -15,6 +15,7 @@ class ProviderSpec:
     models: tuple[str, ...]
     portrait_size: str
     square_size: str
+    landscape_size: str
     key_placeholder: str
     description: str
     billing_note: str
@@ -39,6 +40,11 @@ class ProviderSpec:
     # imageToImage takes a single multipart field named "image", and a dict
     # cannot hold two keys of that name.
     max_reference_images: int = 0
+    # For a page traced from a pencil drawing. A face in a scene is a couple of
+    # hundred pixels tall, and at the ordinary size its fine lines run together.
+    # Empty where the ordinary size is already this large.
+    traced_portrait_size: str = ""
+    traced_square_size: str = ""
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
@@ -55,6 +61,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         models=("gpt-image-2", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"),
         portrait_size="1024x1536",
         square_size="1024x1024",
+        landscape_size="1536x1024",
         key_placeholder="sk-proj-…",
         description="Best prompt-following and the simplest starting point.",
         billing_note="ChatGPT and the API are billed separately. API billing must be enabled.",
@@ -73,6 +80,9 @@ PROVIDERS: dict[str, ProviderSpec] = {
         supports_edit=True,
         # OpenAI documents sixteen input images for the GPT image models.
         max_reference_images=16,
+        # Every model above was asked for these on 21 December 2026 and drew them.
+        traced_portrait_size="1536x2304",
+        traced_square_size="1536x1536",
     ),
     "google": ProviderSpec(
         id="google",
@@ -93,6 +103,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ),
         portrait_size="3:4",
         square_size="1:1",
+        landscape_size="3:2",
         key_placeholder="AIza…",
         description="Has a free tier, so it is the cheapest way to start.",
         billing_note="A free allowance covers occasional use; heavier use needs billing enabled.",
@@ -119,6 +130,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         models=("recraftv4_1", "recraftv4_1_utility", "recraftv4"),
         portrait_size="3:4",
         square_size="1:1",
+        landscape_size="3:2",
         key_placeholder="Paste your Recraft API token",
         description="Strong illustration control and useful deterministic seed support.",
         billing_note="Recraft requires a positive API-unit balance before it will issue a token.",

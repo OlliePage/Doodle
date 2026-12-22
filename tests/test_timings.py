@@ -170,3 +170,20 @@ class TestTheHistogram:
 
     def test_bar_heights_survive_an_empty_history(self) -> None:
         assert timings.bar_heights([0, 0], tallest_px=100, floor_px=10) == [10, 10]
+
+
+def test_a_traced_page_is_timed_against_its_own_kind() -> None:
+    """It takes two drawings, so pooled with the rest it promises half the wait."""
+
+    traced = timings.settings_key(
+        provider="openai",
+        model="m",
+        quality="high",
+        size="1024x1536",
+        with_references=True,
+        traced=True,
+    )
+    records = [{"seconds": 40.0, "key": KEY}, {"seconds": 100.0, "key": traced}]
+
+    assert timings.recent_durations(records) == [40.0]
+    assert timings.recent_durations(records, traced=True) == [100.0]

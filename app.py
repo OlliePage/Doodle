@@ -9,15 +9,20 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, datetime
 from io import BytesIO
+from typing import NamedTuple
 from urllib.parse import parse_qs
 
 import streamlit as st
 from PIL import Image, ImageOps
 
-from colouring_factory.appearance import describe_appearance, locate_faces
+from colouring_factory.appearance import (
+    describe_appearance,
+    locate_faces,
+    whats_in_the_way,
+)
 from colouring_factory.badge_preview import render_badge_preview
 from colouring_factory.browser_drop import (
     DROP_EXTENSIONS,
@@ -41,6 +46,8 @@ from colouring_factory.characters import (
     load_character_faces,
     load_character_photos,
     load_character_portrait,
+    load_character_sheets,
+    note_photo_check,
     resolve_cast,
     save_character,
     toggle_chosen,
@@ -81,7 +88,9 @@ from colouring_factory.wordsearch_words import (
     words_for_topic,
 )
 from colouring_factory.timings import (
-    AXIS_SECONDS,
+    BUCKET_COUNT,
+    BUCKET_SECONDS,
+    TRACED_BUCKET_SECONDS,
     bar_heights,
     histogram,
     load_timings,
@@ -89,8 +98,26 @@ from colouring_factory.timings import (
     record_timing,
     settings_key,
 )
+from colouring_factory.sheets import cut_heads
 from colouring_factory.version import build_label
-from colouring_factory.image_processing import analyse_line_art, normalise_line_art
+from colouring_factory.faces import can_find_faces
+from colouring_factory.photo_check import (
+    GREAT,
+    NO_HELP,
+    USABLE,
+    PhotoCheck,
+    SetCheck,
+    best_first,
+    check_set,
+    read_photo,
+    with_a_look,
+)
+from colouring_factory.image_processing import (
+    analyse_line_art,
+    normalise_line_art,
+    tidy_shaded_art,
+    tidy_traced_art,
+)
 from colouring_factory.layouts import (
     compute_circle_sheet_plan,
     largest_margin_that_fits,
@@ -121,16 +148,23 @@ from colouring_factory.preview import render_pdf_preview
 from colouring_factory.providers import (
     DEFAULT_PROVIDER,
     PROVIDERS,
+    ProviderSpec,
     get_provider,
     provider_id_from_label,
 )
 from colouring_factory.prompts import (
+    DEFAULT_STYLE,
+    PENCIL_STYLE,
     STYLE_PRESETS,
     build_caricature_prompt,
     DEFAULT_PORTRAIT_EXPRESSION,
     PORTRAIT_EXPRESSIONS,
+    build_angle_sheet_prompt,
     build_character_portrait_prompt,
+    build_expression_sheet_prompt,
     build_paired_sheet_prompt,
+    build_traced_page_prompt,
+    build_traced_portrait_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
     build_colour_suggestion_prompt,
@@ -2329,6 +2363,16 @@ def _cached_process(
 
 
 @st.cache_data(show_spinner=False)
+def _cached_shaded(raw: bytes) -> bytes:
+    return tidy_shaded_art(raw)
+
+
+@st.cache_data(show_spinner=False)
+def _cached_traced(raw: bytes) -> bytes:
+    return tidy_traced_art(raw)
+
+
+@st.cache_data(show_spinner=False)
 def _cached_preview(pdf_bytes: bytes, dpi: int = 115) -> bytes:
     return render_pdf_preview(pdf_bytes, dpi=dpi)
 
@@ -2398,6 +2442,57 @@ def _character_portrait(character_id: str) -> bytes | None:
     )
 
 
+def _drawn_style(metadata: dict | None) -> str:
+    """The style a doodle was drawn in, or nothing for one drawn before the
+    style was recorded, or never drawn by Doodle at all."""
+
+    return str(((metadata or {}).get("generation") or {}).get("style") or "")
+
+
+def _is_shaded(metadata: dict | None) -> bool:
+    """Whether the greys in a doodle are the drawing, not something to clean."""
+
+    preset = STYLE_PRESETS.get(_drawn_style(metadata))
+    return preset is not None and preset.shaded
+
+
+def _is_traced(metadata: dict | None) -> bool:
+    """Whether a doodle was traced from pencil, so its faces hang on fine lines."""
+
+    return bool(((metadata or {}).get("generation") or {}).get("traced"))
+
+
+def _is_pair_traced(metadata: dict | None) -> bool:
+    """The same for the grown-up sheet beside it, which a change leaves alone."""
+
+    generation = (metadata or {}).get("generation") or {}
+    return bool(generation.get("pair_traced", generation.get("traced")))
+
+
+def _with_tracing(metadata: dict, *, traced: bool) -> dict:
+    """The metadata for another version of the same doodle."""
+
+    return {
+        **metadata,
+        "generation": {
+            **(metadata.get("generation") or {}),
+            "traced": traced,
+            "pair_traced": _is_pair_traced(metadata),
+        },
+    }
+
+
+def _style_for_change(saved_style: str) -> str:
+    """The style to redraw the current doodle in: its own, whatever the
+    homepage is set to now. An outline page must not come back shaded because
+    the last thing drawn was a pencil picture, or the other way about."""
+
+    drawn = _drawn_style(st.session_state.get("current_metadata"))
+    if drawn in STYLE_PRESETS:
+        return drawn
+    return DEFAULT_STYLE if STYLE_PRESETS[saved_style].shaded else saved_style
+
+
 def _set_current_artwork(
     raw: bytes, *, title: str, metadata: dict, doodle_id: str | None = None
 ) -> None:
@@ -2413,7 +2508,7 @@ def _set_current_artwork(
     if doodle_id is None:
         doodle_id = record_doodle(
             raw_image=raw,
-            processed_image=_quick_clean(raw),
+            processed_image=_quick_clean(raw, metadata),
             title=title or "Doodle",
             metadata=metadata,
         )
@@ -2592,6 +2687,9 @@ def _render_doodle_with_colours(
     showing = bool(st.session_state.get(showing_key)) and coloured is not None
 
     st.image(coloured if showing else image_bytes, width="stretch")
+    if _is_shaded(st.session_state.get("current_metadata")):
+        # Finished as it is: there are no outlines to suggest colours for.
+        return
 
     provider_id = _active_provider_id()
     spec = get_provider(provider_id)
@@ -2789,12 +2887,14 @@ CARICATURE_STYLE = "A caricature"
 STYLE_BLURBS = {
     "A scene": "The subject doing something, somewhere.",
     "Just the things": "One to three big objects, nothing behind them.",
+    PENCIL_STYLE: "Fully shaded and true to life. One to keep, not to colour.",
     CARICATURE_STYLE: "Your picture drawn the way a seaside artist would.",
 }
 
 STYLE_EXAMPLES = {
     "A scene": "style_a_scene.png",
     "Just the things": "style_just_the_things.png",
+    PENCIL_STYLE: "style_lifelike_pencil.png",
     CARICATURE_STYLE: "style_a_caricature.png",
 }
 
@@ -2896,6 +2996,10 @@ def _render_home_options() -> None:
     pairing = bool(st.session_state.get("home_pair_grown_up", options["pair_grown_up"]))
     can_pair = get_provider(_active_provider_id()).max_reference_images >= 1
     pairing = pairing and can_pair and shown_age != GROWN_UP_LEVEL
+    # How detailed a page should be for whoever colours it means nothing for a
+    # drawing nobody colours, so the question goes away with it.
+    shaded = shown_style in STYLE_PRESETS and STYLE_PRESETS[shown_style].shaded
+    pairing = pairing and not shaded
     age_label = f"{shown_age} + grown-up" if pairing else str(shown_age)
 
     # Read-through against the current cast, the same discipline
@@ -2929,32 +3033,39 @@ def _render_home_options() -> None:
                 help=(
                     "Each one is drawn separately, from its own reading of your "
                     "idea, and costs one generation, or two with a grown-up "
-                    "version."
+                    "version. A page to colour with a real person in it is drawn "
+                    "in pencil first, which costs one more."
                 ),
             )
-        with st.popover(age_label, type="tertiary"):
-            age_profile = st.segmented_control(
-                "Who it is for",
-                list(QUICK_AGE_CHOICES),
-                default=options["age_profile"],
-                key="home_age_profile",
-                help="Grown-up draws the intricate kind of page an adult colours to unwind.",
-            )
-            # Offered only where it means something. Asking a grown-up sheet to
-            # be paired with a grown-up sheet would draw the same thing twice.
-            if can_pair and (age_profile or options["age_profile"]) != GROWN_UP_LEVEL:
-                pair_grown_up = st.checkbox(
-                    "Also draw a grown-up version of each scene",
-                    value=options["pair_grown_up"],
-                    key="home_pair_grown_up",
-                    help=(
-                        "Draws each scene twice: the sheet above for the children "
-                        "and an intricate one for you, so you can all colour the "
-                        "same picture. Three scenes make six pictures."
-                    ),
+        age_profile = options["age_profile"]
+        pair_grown_up = bool(settings.get("quick_pair_grown_up", False))
+        if not shaded:
+            with st.popover(age_label, type="tertiary"):
+                age_profile = st.segmented_control(
+                    "Who it is for",
+                    list(QUICK_AGE_CHOICES),
+                    default=options["age_profile"],
+                    key="home_age_profile",
+                    help="Grown-up draws the intricate kind of page an adult colours to unwind.",
                 )
-            else:
-                pair_grown_up = False
+                # Offered only where it means something. Asking a grown-up sheet to
+                # be paired with a grown-up sheet would draw the same thing twice.
+                if (
+                    can_pair
+                    and (age_profile or options["age_profile"]) != GROWN_UP_LEVEL
+                ):
+                    pair_grown_up = st.checkbox(
+                        "Also draw a grown-up version of each scene",
+                        value=options["pair_grown_up"],
+                        key="home_pair_grown_up",
+                        help=(
+                            "Draws each scene twice: the sheet above for the children "
+                            "and an intricate one for you, so you can all colour the "
+                            "same picture. Three scenes make six pictures."
+                        ),
+                    )
+                else:
+                    pair_grown_up = False
         with st.popover(str(shown_style).lower(), type="tertiary"):
             # A name and an example, not a name alone. "Simple objects" and
             # "Badge portrait" told a parent nothing about what they would get,
@@ -3197,6 +3308,7 @@ def _open_doodle(item_id: str) -> bool:
             prompt=metadata.get("prompt", ""),
             provider=metadata.get("source", "Doodle"),
             model=metadata.get("model", ""),
+            metadata={"traced": _is_traced(metadata)},
         )
     )
     st.session_state.candidates = []
@@ -3417,6 +3529,273 @@ def _detail_boxes(*, key_for, character=None) -> dict[str, str]:
     return values
 
 
+_VERDICT_LABELS = {
+    GREAT: ":green[:material/check_circle: Great]",
+    USABLE: ":orange[:material/info: Usable]",
+    NO_HELP: ":red[:material/cancel: Won't help]",
+}
+_ANGLE_LABELS = {
+    "front": "from the front",
+    "part turned": "part turned",
+    "side": "from the side",
+}
+_PHOTOS_PER_ROW = 3
+
+
+def _read_one_photo(
+    photo: bytes, which: int | None
+) -> tuple[PhotoCheck | None, bytes | None]:
+    try:
+        return read_photo(photo, which=which)
+    except ValueError as exc:
+        return PhotoCheck(NO_HELP, (str(exc),)), None
+
+
+def _read_photos(
+    photos: list[bytes], which: list[int | None]
+) -> list[tuple[PhotoCheck | None, bytes | None]]:
+    """The check and close-up for each photo, each worked out once.
+
+    Kept for the session because every click on the form reruns the script,
+    and read several at a time because opening a full-size phone photo takes a
+    second or two.
+    """
+
+    cache = st.session_state.setdefault("photo_reads", {})
+    keys = [
+        (hashlib.sha256(photo).hexdigest(), choice)
+        for photo, choice in zip(photos, which)
+    ]
+    waiting = {
+        key: photo for key, photo in zip(keys, photos) if key not in cache
+    }
+    if waiting:
+        with st.spinner("Looking for their face…"):
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                read = pool.map(
+                    _read_one_photo,
+                    waiting.values(),
+                    [choice for _digest, choice in waiting],
+                )
+                cache.update(zip(waiting, read))
+    found = [cache[key] for key in keys]
+    while len(cache) > 4 * MAX_PHOTOS:
+        cache.pop(next(iter(cache)))
+    return found
+
+
+_PHOTO_NOT_LOOKED_AT = (
+    "Doodle could not check for sunglasses, hands or anything else in the way, so "
+    "look for those yourself."
+)
+
+
+def _look_over(
+    reads: list[tuple[PhotoCheck | None, bytes | None]],
+) -> list[tuple[PhotoCheck | None, bytes | None]]:
+    """The same checks, corrected by looking for what cannot be measured:
+    sunglasses, a hand across the face, face paint, the wrong person.
+
+    Ollie, 21 December 2026: "what if theres multiple people in the shot? what
+    if the subject is far away or with a huge distraction?"
+    """
+
+    places = [
+        index
+        for index, (check, close_up) in enumerate(reads)
+        if close_up and check and check.helps
+    ]
+    provider_id = _active_provider_id()
+    api_key, _source = _provider_key(provider_id)
+    if not places or not api_key or not get_provider(provider_id).text_model:
+        return reads
+    close_ups = [reads[index][1] for index in places]
+    digest = hashlib.sha256(
+        b"".join(hashlib.sha256(close_up).digest() for close_up in close_ups)
+    ).hexdigest()
+    looks = st.session_state.setdefault("photo_looks", {})
+    if digest not in looks:
+        try:
+            with st.spinner("Checking nothing is in the way…"):
+                looks[digest] = whats_in_the_way(
+                    close_ups, provider_id=provider_id, api_key=api_key
+                )
+        except (GeneratorError, ValueError) as exc:
+            looks[digest] = None
+            model_watch.record_problem(
+                "photo look", _PHOTO_NOT_LOOKED_AT, exc, provider_id
+            )
+    found = looks[digest]
+    if found is None:
+        # Never let a check that did not happen pass for one that found nothing.
+        st.caption(f"{_PHOTO_NOT_LOOKED_AT}{_because('photo look')}")
+        return reads
+    checked = list(reads)
+    for index, seen in zip(places, found):
+        check, close_up = reads[index]
+        checked[index] = (with_a_look(check, seen), close_up)
+    return checked
+
+
+def _keep_the_best(
+    reads: list[tuple[PhotoCheck | None, bytes | None]],
+) -> list[int]:
+    """Which photos to draw from, best first. With nothing good to go on, a
+    poor face still beats no face at all."""
+
+    return best_first([check for check, _close_up in reads]) or [
+        index for index, (_check, close_up) in enumerate(reads) if close_up
+    ]
+
+
+def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...], SetCheck]:
+    """Say which photos will help draw somebody, and why the others will not.
+
+    Ollie, 21 December 2026: "there needs to be a better way of knowing whether
+    the photo uploaded will help us build the drawn character". What is shown
+    is the close-up the drawing is made from, so a wrong face, a hat over the
+    eyes or somebody else's child is plain before anything is paid for.
+
+    Returns the photos worth keeping, best first, their close-ups, and the
+    answer for the set.
+    """
+
+    photos = [upload.getvalue() for upload in uploads]
+    pick_keys = [
+        f"{key}_who_{hashlib.sha256(photo).hexdigest()[:12]}" for photo in photos
+    ]
+    picked = [st.session_state.get(pick_key) for pick_key in pick_keys]
+    reads = _look_over(
+        _read_photos(photos, [place - 1 if place else None for place in picked])
+    )
+
+    for start in range(0, len(reads), _PHOTOS_PER_ROW):
+        row = range(start, min(start + _PHOTOS_PER_ROW, len(reads)))
+        for column, index in zip(st.columns(_PHOTOS_PER_ROW), row):
+            check, close_up = reads[index]
+            with column:
+                if close_up is not None:
+                    st.image(close_up, width="stretch")
+                else:
+                    st.caption(uploads[index].name)
+                angle = _ANGLE_LABELS.get(check.angle, "")
+                st.markdown(
+                    _VERDICT_LABELS[check.verdict] + (f", {angle}" if angle else "")
+                )
+                for note in check.notes:
+                    st.caption(note)
+                if len(check.faces) > 1:
+                    if not picked[index]:
+                        # Two people drawn as one is nobody at all.
+                        st.caption(
+                            f":orange[{len(check.faces)} people are in this one. "
+                            "Doodle has guessed the largest face.]"
+                        )
+                    st.segmented_control(
+                        "Which one is them, counting from the left?",
+                        list(range(1, len(check.faces) + 1)),
+                        default=check.faces.index(check.face) + 1,
+                        key=pick_keys[index],
+                    )
+
+    checks = [check for check, _close_up in reads]
+    verdict = check_set(checks)
+    message = f"**{verdict.headline}** {verdict.advice}".strip()
+    if verdict.ready:
+        st.success(message, icon=":material/check:")
+    else:
+        st.warning(message, icon=":material/add_a_photo:")
+
+    kept = _keep_the_best(reads)
+    if 0 < len(kept) < len(reads):
+        st.caption("The ones that won't help are left out of the drawing.")
+    if not kept:
+        return list(uploads), (), verdict
+    return (
+        [uploads[index] for index in kept],
+        tuple(reads[index][1] for index in kept),
+        verdict,
+    )
+
+
+def _choose_photos(
+    uploads, *, key: str, kind: str
+) -> tuple[list, tuple[bytes, ...], SetCheck | None]:
+    """Show the photos chosen for one character and what each one offers.
+
+    Only a person's face can be judged this way, and only where the computer
+    has a face detector. Otherwise the photos are shown as they are and a text
+    model is asked where the face is, as before.
+    """
+
+    if kind == "person" and can_find_faces() and 0 < len(uploads) <= MAX_PHOTOS:
+        return _photo_check(uploads, key=key)
+    _show_photo_set(uploads)
+    return list(uploads), _face_close_ups_picker(uploads, key=key), None
+
+
+def _likeness_on_file(
+    character,
+) -> tuple[tuple[bytes, ...], tuple[bytes, ...], SetCheck | None]:
+    """A saved character's photos and close-ups, cut again if they are bad.
+
+    Close-ups saved before 21 December 2026 were cut where a text model
+    guessed the face was, and one of Aria's shows her dress.
+    """
+
+    photos = load_character_photos(character.id)
+    faces = load_character_faces(character.id)
+    if character.kind != "person" or not can_find_faces():
+        return photos, faces, None
+
+    def shows_a_face(check: PhotoCheck | None) -> bool:
+        return (
+            check is not None
+            and check.helps
+            and check.face is not None
+            and check.face.bottom - check.face.top > 0.3
+        )
+
+    # Read as they are: these are close-ups already, cut from the right person.
+    reads = [(_read_one_photo(face, None)[0], face) for face in faces]
+    if not reads or not all(shows_a_face(check) for check, _face in reads):
+        reads = _read_photos(list(photos), [None] * len(photos))
+    reads = _look_over(reads)
+    kept = _keep_the_best(reads)
+    verdict = check_set([check for check, _close_up in reads])
+    if verdict.strong and character.photos == "weak":
+        # A close-up is enlarged, so a face too small in its photo no longer
+        # looks it. What the photos themselves showed stands until they change.
+        verdict = replace(verdict, strong=False, advice=character.photo_advice)
+    return photos, tuple(reads[index][1] for index in kept) or faces, verdict
+
+
+def _pictures_on_file(character) -> tuple[bytes, ...]:
+    """What to show a model of somebody saved: close-ups for a person, because
+    the photo may hold the whole family, and the photos of anything else."""
+
+    photos, faces, _verdict = _likeness_on_file(character)
+    return faces if character.kind == "person" and can_find_faces() and faces else photos
+
+
+def _photos_or_drawing(name: str, *, good: bool, advice: str) -> str:
+    """What to do about a drawing that does not look like somebody.
+
+    Ollie, 21 December 2026: "how does the user know if the issue is with the
+    photo or with the model".
+    """
+
+    if good:
+        return (
+            f"**The photos are good enough.** If this isn't {name}, the drawing is "
+            "at fault, so say what is wrong or draw it again."
+        )
+    return (
+        f"**The photos are the weak point.** {advice} Drawing {name} again from the "
+        "same photos won't get much closer."
+    )
+
+
 _CLOSE_UP_ROOM = {"Tighter": 0.75, "As found": 1.0, "Looser": 1.4}
 
 
@@ -3524,7 +3903,7 @@ def _prepared_photos(uploads) -> tuple[bytes, ...]:
 
     if len(uploads) > MAX_PHOTOS:
         raise ValueError(
-            f"Choose up to three photos of one person. You chose {len(uploads)}."
+            f"Choose up to six photos of one person. You chose {len(uploads)}."
         )
     return tuple(_prepared_photo(upload.getvalue()) for upload in uploads)
 
@@ -3582,6 +3961,10 @@ def _show_photo_set(uploads) -> None:
     st.caption(note)
 
 
+def _cost(drawings: int) -> str:
+    return f"Costs {'one generation' if drawings == 1 else f'{drawings} generations'}"
+
+
 def _portrait_choice_count() -> int:
     """How many portraits to draw for a parent to pick from.
 
@@ -3607,7 +3990,8 @@ def _draw_character_portraits(
     count: int = 1,
     faces: tuple[bytes, ...] = (),
 ) -> list[tuple[str, GeneratedArtwork]]:
-    """Draw a character's faithful portrait from up to three photographs,
+    """Draw a character's faithful portrait from their photographs, for anybody
+    who has no character sheets,
     `count` times at once so a choice of three takes as long as one, each
     with a different expression (Ollie, 2 December 2026), labelled.
 
@@ -3654,10 +4038,21 @@ def _draw_character_portraits(
         PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)]
         for index in range(count)
     ]
-    with ThreadPoolExecutor(max_workers=count) as pool:
+    return _drawn_together(
+        [(label, request(sentence)) for label, sentence in expressions]
+    )
+
+
+def _drawn_together(
+    requests: list[tuple[str, dict]],
+) -> list[tuple[str, GeneratedArtwork]]:
+    """Several drawings at once, labelled. Whatever succeeds is returned, and
+    only when every one fails is the first failure raised."""
+
+    with ThreadPoolExecutor(max_workers=len(requests)) as pool:
         futures = [
-            (label, pool.submit(refine_with_provider, **request(sentence)))
-            for label, sentence in expressions
+            (label, pool.submit(refine_with_provider, **request))
+            for label, request in requests
         ]
     drawn: list[tuple[str, GeneratedArtwork]] = []
     failures: list[GeneratorError] = []
@@ -3671,8 +4066,203 @@ def _draw_character_portraits(
     return drawn
 
 
+# Where each head sits on the expression sheet, in the order a portrait of it
+# is offered: the cheerful ones first, the rest when somebody asks for more.
+_SHEET_HEADS = (
+    (0, "Smiling"),
+    (1, "Laughing"),
+    (5, "Cheeky"),
+    (2, "Amazed"),
+    (3, "Concentrating"),
+    (4, "Worried"),
+)
+
+
+def _trace_portraits(
+    pending: dict, *, count: int
+) -> list[tuple[str, GeneratedArtwork]]:
+    """Outline portraits traced from the heads on somebody's sheets.
+
+    Traced, not drawn again: asked for a fresh outline portrait, the model
+    invents a rounder, more ordinary child (Ollie, 21 December 2026).
+    """
+
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    sheets = pending["sheets"]
+    if len(sheets) > 1:
+        heads = cut_heads(sheets[1], across=3, down=2)
+        # Asked again, move on to expressions not offered yet.
+        offered = set(pending.get("labels") or ())
+        ordered = sorted(_SHEET_HEADS, key=lambda head: head[1] in offered)
+        chosen = [(label, heads[place]) for place, label in ordered[:count]]
+    else:
+        chosen = [("", cut_heads(sheets[0], across=4)[0])]
+    return _drawn_together(
+        [
+            (
+                label,
+                dict(
+                    provider_id=provider_id,
+                    api_key=api_key,
+                    prompt=build_traced_portrait_prompt(pending["name"]),
+                    reference_images=(head,),
+                    model=_model_for(provider_id, spec, load_settings()),
+                    size=spec.square_size,
+                    quality=PORTRAIT_QUALITY,
+                ),
+            )
+            for label, head in chosen
+        ]
+    )
+
+
+def _draw_character_sheets(
+    pending: dict, *, correction: str = ""
+) -> tuple[dict, list[tuple[str, GeneratedArtwork]]]:
+    """A person's character sheets, and portraits traced from them.
+
+    Their head from four sides comes first, because the expressions are drawn
+    from it, and the portraits from those. A correction goes with the last
+    attempt, so what was right about it stays.
+    """
+
+    _forget_shown_problems()
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    name, close_ups = pending["name"], tuple(pending["faces"])
+    shared = dict(
+        provider_id=provider_id,
+        api_key=api_key,
+        model=_model_for(provider_id, spec, load_settings()),
+        size=spec.landscape_size,
+        quality=PORTRAIT_QUALITY,
+    )
+    last = tuple(pending.get("sheets", ()))[:1] if correction.strip() else ()
+    seen = close_ups[: spec.max_reference_images - len(last)]
+    with st.spinner("1 of 3: four sides…", show_time=True):
+        angles = refine_with_provider(
+            prompt=build_angle_sheet_prompt(
+                name, pending["brief"], close_ups=len(seen), correction=correction
+            ),
+            reference_images=(*seen, *last),
+            **shared,
+        ).image_bytes
+
+    seen = close_ups[: spec.max_reference_images - 1]
+    with st.spinner("2 of 3: six faces…", show_time=True):
+        try:
+            sheets = (
+                angles,
+                refine_with_provider(
+                    prompt=build_expression_sheet_prompt(name, close_ups=len(seen)),
+                    reference_images=(angles, *seen),
+                    **shared,
+                ).image_bytes,
+            )
+        except GeneratorError as exc:
+            # Scenes manage without it. The likeness is in the angles.
+            sheets = (angles,)
+            model_watch.record_problem(
+                "expressions",
+                f"{name}'s six expressions were not drawn, so pictures will have to "
+                "guess how their face moves.",
+                exc,
+                provider_id,
+            )
+
+    pending = {**pending, "sheets": sheets, "labels": []}
+    with st.spinner("3 of 3: portraits…", show_time=True):
+        try:
+            artworks = _trace_portraits(pending, count=_portrait_choice_count())
+        except GeneratorError as exc:
+            # The sheets are drawn and paid for, so they are still offered, with
+            # a button to try the portraits again.
+            artworks = []
+            model_watch.record_problem(
+                "portraits",
+                f"{name}'s sheets are drawn but the portraits are not. Draw those "
+                "again below.",
+                exc,
+                provider_id,
+            )
+    return pending, artworks
+
+
+def _draw_and_offer(pending: dict, *, spinner: str) -> None:
+    """Draw somebody the best way their photos allow, and offer the result."""
+
+    if pending["kind"] == "person" and pending["faces"] and can_find_faces():
+        pending, artworks = _draw_character_sheets(pending)
+    else:
+        with st.spinner(spinner):
+            artworks = _draw_character_portraits(
+                pending["photos"],
+                pending["name"],
+                pending["kind"],
+                pending["brief"],
+                pending["appearance"],
+                count=_portrait_choice_count(),
+                faces=pending["faces"],
+            )
+    _offer_or_use_portraits(pending, artworks)
+
+
+def _redraw_character(character) -> None:
+    busy_key = f"busy_redraw_{character.id}"
+    if _drawing_already_in_flight(busy_key):
+        return
+    try:
+        with _mark_in_flight(busy_key):
+            photos, faces, verdict = _likeness_on_file(character)
+            _draw_and_offer(
+                {
+                    "target": character.id,
+                    "name": character.name,
+                    "kind": character.kind,
+                    "brief": character_brief(character),
+                    "appearance": character.appearance,
+                    "photos": photos,
+                    "faces": faces,
+                    "verdict": verdict,
+                },
+                spinner=f"Redrawing {character.name}…",
+            )
+    except GeneratorError as exc:
+        _show_guidance(exc.code, detail=str(exc))
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def _cached_sheet_previews(character_id: str, drawn_at_ns: int) -> tuple[bytes, ...]:
+    previews = []
+    for sheet in load_character_sheets(character_id):
+        try:
+            with Image.open(BytesIO(sheet)) as image:
+                image.thumbnail((900, 900))
+                buffer = BytesIO()
+                image.convert("L").save(buffer, "JPEG", quality=88)
+        except OSError:
+            continue
+        previews.append(buffer.getvalue())
+    return tuple(previews)
+
+
+def _sheet_previews(character_id: str) -> tuple[bytes, ...]:
+    """A character's sheets, small. Their portrait is always saved with them,
+    so its date says when these need reading again."""
+
+    return _cached_sheet_previews(character_id, character_portrait_mtime(character_id))
+
+
+def _remember_photos(character_id: str, verdict: SetCheck | None) -> None:
+    if verdict is not None:
+        note_photo_check(character_id, good=verdict.strong, advice=verdict.advice)
+
+
 def _save_new_character(pending: dict, portrait: bytes) -> None:
-    save_character(
+    character_id = save_character(
         photo=pending["photos"][0],
         extra_photos=pending["photos"][1:],
         portrait=portrait,
@@ -3681,8 +4271,10 @@ def _save_new_character(pending: dict, portrait: bytes) -> None:
         marks=pending["marks"],
         appearance=pending["appearance"],
         faces=pending.get("faces", ()),
+        sheets=pending.get("sheets", ()),
         **pending["details"],
     )
+    _remember_photos(character_id, pending.get("verdict"))
     # Adding someone to the cast is its own action, not a doodle in
     # disguise: stay here, naming who was added, rather than jump to a
     # screen headed "Your Doodle is ready" for a picture with no scene.
@@ -3699,7 +4291,14 @@ def _use_portrait(pending: dict, portrait: bytes) -> None:
     """Save the chosen portrait: a new character, or a redraw's replacement."""
 
     if pending["target"]:
-        update_character_portrait(pending["target"], portrait)
+        sheets = pending.get("sheets", ())
+        update_character_portrait(
+            pending["target"],
+            portrait,
+            sheets=sheets,
+            faces=pending["faces"] if sheets else (),
+        )
+        _remember_photos(pending["target"], pending.get("verdict"))
         # A repair to the cast, like "Save changes" beside it, not a doodle:
         # stay here, naming who was redrawn.
         st.session_state.character_notice = (
@@ -3720,11 +4319,65 @@ def _choices(pending: dict, artworks: list[tuple[str, GeneratedArtwork]]) -> dic
 def _offer_or_use_portraits(
     pending: dict, artworks: list[tuple[str, GeneratedArtwork]]
 ) -> None:
-    if len(artworks) == 1:
+    # Sheets are always looked at first: every later picture depends on them.
+    if len(artworks) == 1 and not pending.get("sheets"):
         _use_portrait(pending, artworks[0][1].image_bytes)
     else:
         st.session_state.portrait_choices = _choices(pending, artworks)
     st.rerun()
+
+
+def _render_sheet_review(pending: dict) -> None:
+    """The character sheets beside the photo they came from, and a way to say
+    what is wrong with them.
+
+    Only somebody who knows the person can judge this. Two text models were
+    asked to on 21 December 2026 and gave the old portrait of Aria and the new
+    one the same marks.
+    """
+
+    name, sheets = pending["name"], pending["sheets"]
+    st.subheader(f"Is this {name}?")
+    st.caption(
+        "Every picture they appear in is drawn from these, so this is the "
+        "place to get them right."
+    )
+    photo_col, angles_col = st.columns([1, 3], vertical_alignment="center")
+    photo_col.image(pending["faces"][0], width="stretch", caption="Their photo")
+    angles_col.image(sheets[0], width="stretch", caption="From four sides")
+    if len(sheets) > 1:
+        st.image(sheets[1], width="stretch", caption="Six expressions")
+    _render_new_problems()
+    verdict = pending.get("verdict")
+    if verdict is not None:
+        message = _photos_or_drawing(name, good=verdict.strong, advice=verdict.advice)
+        if verdict.strong:
+            st.info(message, icon=":material/photo_camera:")
+        else:
+            st.warning(message, icon=":material/add_a_photo:")
+    with st.form("correct_sheets"):
+        correction = st.text_input(
+            "Anything not quite them?",
+            placeholder="Her chin is smaller and her eyebrows are lighter",
+            help="Leave it empty to have another go from the photos alone.",
+        )
+        again = st.form_submit_button(
+            "Draw the sheets again",
+            width="stretch",
+            icon=":material/refresh:",
+            help=f"{_cost(2 + _portrait_choice_count())}.",
+        )
+    if again and not _drawing_already_in_flight("busy_more_portraits"):
+        try:
+            with _mark_in_flight("busy_more_portraits"):
+                redrawn, artworks = _draw_character_sheets(
+                    pending, correction=correction
+                )
+        except GeneratorError as exc:
+            _show_guidance(exc.code, detail=str(exc))
+        else:
+            st.session_state.portrait_choices = _choices(redrawn, artworks)
+            st.rerun()
 
 
 def _render_portrait_choices() -> bool:
@@ -3740,15 +4393,26 @@ def _render_portrait_choices() -> bool:
         return False
 
     candidates = pending["candidates"]
-    st.subheader(f"Which one looks most like {pending['name']}?")
-    st.caption(
-        "Every picture they appear in copies their face from the one you "
-        "pick, so choose the closest likeness. Their expression still changes "
-        "to suit each scene: a smile here does not mean smiling in every picture."
-    )
+    if pending.get("sheets"):
+        _render_sheet_review(pending)
+        st.subheader(f"Pick a portrait of {pending['name']}")
+        st.caption(
+            "This is the picture Doodle shows for them, and the one that opens "
+            "as a doodle. Picking it saves the sheets above with it."
+        )
+    else:
+        st.subheader(f"Which one looks most like {pending['name']}?")
+        st.caption(
+            "Every picture they appear in copies their face from the one you "
+            "pick, so choose the closest likeness. Their expression still changes "
+            "to suit each scene: a smile here does not mean smiling in every "
+            "picture."
+        )
     labels = pending.get("labels") or [""] * len(candidates)
+    # None at all when the sheets were drawn and the portraits then failed.
+    wanted = len(candidates) or _portrait_choice_count()
     for index, (column, candidate, label) in enumerate(
-        zip(st.columns(len(candidates)), candidates, labels)
+        zip(st.columns(wanted), candidates, labels)
     ):
         with column:
             st.image(candidate, width="stretch", caption=label or None)
@@ -3765,23 +4429,27 @@ def _render_portrait_choices() -> bool:
     more_col, cancel_col = st.columns(2)
     with more_col:
         if st.button(
-            f"Draw {len(candidates)} more",
+            f"Draw {wanted} more" if candidates else "Draw the portraits",
             key="draw_more_portraits",
             width="stretch",
             icon=":material/refresh:",
-            help=f"Costs {len(candidates)} generations.",
+            help=f"{_cost(wanted)}.",
         ) and not _drawing_already_in_flight("busy_more_portraits"):
             try:
                 with _mark_in_flight("busy_more_portraits"):
                     with st.spinner(f"Drawing {pending['name']} again…"):
-                        artworks = _draw_character_portraits(
-                            pending["photos"],
-                            pending["name"],
-                            pending["kind"],
-                            pending["brief"],
-                            pending["appearance"],
-                            count=len(candidates),
-                            faces=pending.get("faces", ()),
+                        artworks = (
+                            _trace_portraits(pending, count=wanted)
+                            if pending.get("sheets")
+                            else _draw_character_portraits(
+                                pending["photos"],
+                                pending["name"],
+                                pending["kind"],
+                                pending["brief"],
+                                pending["appearance"],
+                                count=wanted,
+                                faces=pending.get("faces", ()),
+                            )
                         )
             except GeneratorError as exc:
                 _show_guidance(exc.code, detail=str(exc))
@@ -3795,7 +4463,7 @@ def _render_portrait_choices() -> bool:
             width="stretch",
             icon=":material/close:",
             help=(
-                "Keeps their old portrait"
+                "Keeps what was there before"
                 if pending["target"]
                 else "Saves nothing, so they are not added"
             ),
@@ -3817,7 +4485,7 @@ def _draw_character_caricature_as_doodle(character) -> None:
     spec = get_provider(provider_id)
     api_key, _source = _provider_key(provider_id)
     settings = load_settings()
-    photos = load_character_photos(character.id)
+    photos = _pictures_on_file(character)[: spec.max_reference_images]
     with st.spinner(f"Drawing a caricature of {character.name}…"):
         artwork = refine_with_provider(
             provider_id=provider_id,
@@ -3861,7 +4529,12 @@ def _open_character_portrait_as_doodle(character) -> None:
     st.session_state.generation_idea = concept
     _adopt_artwork(
         GeneratedArtwork(
-            image_bytes=portrait_bytes, prompt="", provider="Doodle", model=""
+            image_bytes=portrait_bytes,
+            prompt="",
+            provider="Doodle",
+            model="",
+            # Saved with sheets, so traced from them.
+            metadata={"traced": bool(load_character_sheets(character.id))},
         ),
         concept,
         characters=[character.id],
@@ -3935,6 +4608,37 @@ def _render_characters_screen() -> None:
                             icon=":material/broken_image:",
                         )
                     st.markdown(f"**{character.name}**")
+
+                    if character.photos == "weak":
+                        st.caption(
+                            ":orange[Their photos are the weak point.] "
+                            + character.photo_advice
+                        )
+                    sheets = _sheet_previews(character.id)
+                    if (
+                        character.kind == "person"
+                        and not sheets
+                        and can_redraw
+                        and can_find_faces()
+                    ):
+                        st.caption(
+                            "Drawn before Doodle made character sheets, so "
+                            "pictures of them are only as good as this portrait."
+                        )
+                        if st.button(
+                            "Draw their character sheets",
+                            key=f"draw_sheets_{character.id}",
+                            width="stretch",
+                            icon=":material/recent_actors:",
+                            help=(
+                                "Draws their head from four sides and with six "
+                                "expressions, from the photos on file, and new "
+                                "portraits to choose from. "
+                                f"{_cost(2 + _portrait_choice_count())}. "
+                                "Nothing changes until you pick one."
+                            ),
+                        ):
+                            _redraw_character(character)
 
                     if portrait is not None and st.button(
                         "Open as a doodle",
@@ -4028,6 +4732,13 @@ def _render_characters_screen() -> None:
                                 f"Their photo{'s' if len(stored) > 1 else ''} "
                                 "on file, used for every redraw."
                             )
+                        for sheet in sheets:
+                            st.image(sheet, width="stretch")
+                        if sheets:
+                            st.caption(
+                                "Their character sheets. Every picture they "
+                                "are in is drawn from these."
+                            )
                         edit_name = st.text_input(
                             "Name",
                             value=character.name,
@@ -4106,7 +4817,7 @@ def _render_characters_screen() -> None:
                                 ),
                             ) and not _drawing_already_in_flight(describe_busy_key):
                                 try:
-                                    stored_photos = load_character_photos(character.id)
+                                    stored_photos = _pictures_on_file(character)
                                     with _mark_in_flight(describe_busy_key):
                                         with st.spinner(
                                             f"Describing {character.name}…"
@@ -4157,16 +4868,17 @@ def _render_characters_screen() -> None:
                         if st.session_state.get(photos_open_key):
                             new_uploads = (
                                 st.file_uploader(
-                                    f"Up to three photos of {character.name}",
+                                    f"Up to six photos of {character.name}",
                                     type=list(DROP_EXTENSIONS),
                                     accept_multiple_files=True,
                                     key=f"new_photos_{character.id}",
                                 )
                                 or []
                             )
-                            _show_photo_set(new_uploads)
-                            new_faces = _face_close_ups_picker(
-                                new_uploads, key=f"close_up_{character.id}"
+                            new_uploads, new_faces, new_verdict = _choose_photos(
+                                new_uploads,
+                                key=f"close_up_{character.id}",
+                                kind=character.kind,
                             )
                             if st.button(
                                 "Use these photos",
@@ -4187,6 +4899,7 @@ def _render_characters_screen() -> None:
                                     update_character_photos(
                                         character.id, prepared, faces=new_faces
                                     )
+                                    _remember_photos(character.id, new_verdict)
                                     st.session_state[photos_open_key] = False
                                     st.session_state.character_notice = (
                                         f"{character.name}'s photos are "
@@ -4195,7 +4908,6 @@ def _render_characters_screen() -> None:
                                     )
                                     st.rerun()
 
-                        redraw_busy_key = f"busy_redraw_{character.id}"
                         if st.button(
                             "Redraw their portrait",
                             key=f"redraw_character_{character.id}",
@@ -4203,56 +4915,38 @@ def _render_characters_screen() -> None:
                             icon=":material/auto_awesome:",
                             disabled=not can_redraw,
                             help=(
-                                "Draws fresh portraits from the photos "
-                                "already on file for you to choose from. "
-                                "Costs one generation each."
+                                "Draws them afresh from the photos already on "
+                                "file, character sheets included, for you to "
+                                "choose from. Costs one generation each."
                             ),
-                        ) and not _drawing_already_in_flight(redraw_busy_key):
-                            pending = {
-                                "target": character.id,
-                                "name": character.name,
-                                "kind": character.kind,
-                                "brief": character_brief(character),
-                                "appearance": character.appearance,
-                            }
-                            try:
-                                pending["photos"] = load_character_photos(character.id)
-                                pending["faces"] = load_character_faces(character.id)
-                                with _mark_in_flight(redraw_busy_key):
-                                    with st.spinner(f"Redrawing {character.name}…"):
-                                        artworks = _draw_character_portraits(
-                                            pending["photos"],
-                                            character.name,
-                                            character.kind,
-                                            pending["brief"],
-                                            character.appearance,
-                                            count=_portrait_choice_count(),
-                                            faces=pending["faces"],
-                                        )
-                            except GeneratorError as exc:
-                                _show_guidance(exc.code, detail=str(exc))
-                            else:
-                                _offer_or_use_portraits(pending, artworks)
+                        ):
+                            _redraw_character(character)
 
     st.divider()
     st.subheader("Add a character")
     # The only screen that asks for a photograph of a child, so the fact and
     # the consequence belong right here, not on a Studio tab this journey
-    # never visits. Corrected on 2026-08-31: this claimed the photograph was
-    # sent again for every scene, which stopped being true at 2a74542. It is
-    # the drawn portrait that goes from then on — see the portrait=True call
-    # sites in _build_generation_plan and the badge redraw — and the
-    # photograph goes only here, to make that portrait and to describe them.
+    # never visits. Kept true: it has twice described an older version of what
+    # is sent (31 August and 21 December 2026).
     st.caption(
-        "Their photos are sent to the drawing service you have connected "
-        "now: to find their face for a close-up, to draw their portrait, "
-        "and to describe their hair, eyes and skin so drawings and "
-        "colouring match them. "
-        "Check that description below and correct anything it gets wrong. "
-        "Every picture afterwards sends the portrait and those words rather "
-        "than the photos. Removing a character deletes the copies Doodle "
-        "holds."
+        (
+            "Doodle finds and checks their face on this Mac. "
+            if can_find_faces()
+            else ""
+        )
+        + "Close-ups of it are then sent to the drawing service you have "
+        "connected, to describe their hair, eyes and skin, to draw them, and "
+        "again with each picture they appear in, so it stays them. A toy or "
+        "anything else sends the photos themselves when it is first drawn. "
+        "Removing a character deletes the copies Doodle holds."
     )
+    kind_label = st.segmented_control(
+        "What are they",
+        list(CHARACTER_KIND_LABELS),
+        default="A person",
+        key="character_kind",
+    )
+    kind = CHARACTER_KIND_LABELS.get(kind_label or "A person", "person")
 
     # Wrapped in the key the drop script looks for, so dragging a photograph
     # anywhere on this screen fills this uploader. Unlike the homepage's own
@@ -4263,29 +4957,40 @@ def _render_characters_screen() -> None:
     with st.container(key="doodle-drop-well"):
         uploads = (
             st.file_uploader(
-                "Add up to three photos",
+                "Add up to six photos",
                 type=list(DROP_EXTENSIONS),
                 accept_multiple_files=True,
                 help=(
-                    "Clear, recent, full-size photos of their face. Two or "
-                    "three from different angles give a better likeness than one."
+                    "Clear, recent, full-size photos of their face. The best set "
+                    "is one from the front, one with their head turned to the "
+                    "side, and one laughing."
                 ),
             )
             or []
         )
-    _show_photo_set(uploads)
-    faces = _face_close_ups_picker(uploads, key="character_close_up")
+    chosen_uploads = uploads
+    uploads, faces, verdict = _choose_photos(
+        uploads, key="character_close_up", kind=kind
+    )
 
+    checked = kind == "person" and can_find_faces() and bool(faces)
     if uploads and api_key and spec.text_model:
         # Fired once per distinct photo, not on every rerun: every widget on
         # this form triggers one, and Streamlit gives no other signal that
         # the file itself, rather than some other field, is what changed.
         photo_hash = hashlib.sha256(
-            b"".join(hashlib.sha256(u.getvalue()).digest() for u in uploads)
+            b"".join(
+                hashlib.sha256(picture).digest()
+                for picture in (
+                    faces if checked else [u.getvalue() for u in uploads]
+                )
+            )
         ).hexdigest()
         if st.session_state.get("character_appearance_draft_hash") != photo_hash:
             try:
-                draft_photos = _prepared_photos(uploads)
+                # The close-ups where there are some: they are of the right
+                # person even when the photo is of the whole family.
+                draft_photos = faces if checked else _prepared_photos(uploads)
                 draft = describe_appearance(
                     draft_photos[0],
                     provider_id=provider_id,
@@ -4305,15 +5010,9 @@ def _render_characters_screen() -> None:
                 draft = ""
             st.session_state.character_appearance = draft
             st.session_state.character_appearance_draft_hash = photo_hash
-    _render_new_problems()
+    _render_new_problems(already_said=("photo look",))
 
     name = st.text_input("Name", key="character_name")
-    kind_label = st.segmented_control(
-        "What are they",
-        list(CHARACTER_KIND_LABELS),
-        default="A person",
-        key="character_kind",
-    )
     marks = st.text_area(
         "Always has",
         key="character_marks",
@@ -4360,9 +5059,9 @@ def _render_characters_screen() -> None:
         width="stretch",
         icon=":material/auto_awesome:",
         help=(
-            "Draws portraits of them for you to choose from, then saves them "
-            "to your cast. Costs one generation per portrait, plus one short "
-            "text description from their photos."
+            "Draws them for you to look over before anything is saved. "
+            f"{_cost(_portrait_choice_count() + (2 if checked else 0))}, plus "
+            "one short text description from their photos."
         ),
     ):
         if _drawing_already_in_flight("busy_add_character"):
@@ -4370,7 +5069,7 @@ def _render_characters_screen() -> None:
             # again from here bought a real parent six identical characters
             # from what he experienced as one press each.
             return
-        if not uploads:
+        if not chosen_uploads:
             st.error("Add a photo first.")
             return
         typed_name = name.strip()
@@ -4384,7 +5083,6 @@ def _render_characters_screen() -> None:
             st.error(str(exc))
             return
 
-        kind = CHARACTER_KIND_LABELS.get(kind_label or "A person", "person")
         # Read before saving: a name shared with someone already in the cast
         # is a duplicate worth mentioning, not a reason to compare the new
         # arrival with themselves.
@@ -4401,27 +5099,46 @@ def _render_characters_screen() -> None:
             "brief": compose_brief(typed_name, marks, **details),
             "photos": photos,
             "faces": faces,
+            "verdict": verdict,
             "duplicate": is_duplicate_name,
         }
         try:
             with _mark_in_flight("busy_add_character"):
-                with st.spinner(f"Drawing {typed_name}…"):
-                    artworks = _draw_character_portraits(
-                        photos,
-                        typed_name,
-                        kind,
-                        pending["brief"],
-                        appearance,
-                        count=_portrait_choice_count(),
-                        faces=faces,
-                    )
+                _draw_and_offer(pending, spinner=f"Drawing {typed_name}…")
         except GeneratorError as exc:
             # Nothing is saved on a decline: a character with no portrait must
             # never reach the store.
             _show_guidance(exc.code, detail=str(exc))
-            return
 
-        _offer_or_use_portraits(pending, artworks)
+
+def _render_likeness_help() -> None:
+    """Under a picture of real people: if one of them looks wrong, is it the
+    photos or the drawing?"""
+
+    drawn = {character_id for character_id, *_ in _recorded_cast()}
+    people = [
+        character
+        for character in _characters()
+        if character.id in drawn and character.kind == "person"
+    ]
+    if not people or not can_find_faces():
+        return
+    with st.expander("Doesn't look like them?"):
+        for character in people:
+            if not load_character_sheets(character.id):
+                st.markdown(
+                    f"**{character.name} has no character sheets yet.** Draw them on "
+                    "the characters screen first: until then the likeness can only "
+                    "be rough."
+                )
+            elif character.photos:
+                st.markdown(
+                    _photos_or_drawing(
+                        character.name,
+                        good=character.photos == "good",
+                        advice=character.photo_advice,
+                    )
+                )
 
 
 def _render_refine_controls(*, key_prefix: str) -> None:
@@ -4457,7 +5174,10 @@ def _render_refine_controls(*, key_prefix: str) -> None:
                         _set_current_artwork(
                             version.artwork.image_bytes,
                             title=st.session_state.current_title,
-                            metadata=st.session_state.current_metadata,
+                            metadata=_with_tracing(
+                                st.session_state.current_metadata,
+                                traced=bool(version.artwork.metadata.get("traced")),
+                            ),
                         )
                         # _set_current_artwork only sets current_raw: without
                         # rebuilding quick_processed/quick_pdf here too, the
@@ -4506,10 +5226,15 @@ def _render_refine_controls(*, key_prefix: str) -> None:
         # very thick outlines. Nothing on screen said so, and the picture came
         # back coarser than it went in.
         refine_options = quick_drawing_options(settings)
+        # Whoever is in it goes along too. The page is redrawn whole, and from
+        # the page alone each change took their faces a little further away.
+        cast = _recorded_cast()[: max(spec.max_reference_images - 1, 0)]
+        likenesses = _cast_likenesses(cast, limit=spec.max_reference_images - 1)
         prompt = build_refinement_prompt(
             instruction,
-            style_name=str(refine_options["style"]),
+            style_name=_style_for_change(str(refine_options["style"])),
             age_profile=str(refine_options["age_profile"]),
+            cast=[name for _, name, *_rest in cast],
         )
         with _mark_in_flight(refine_busy_key):
             with st.spinner("Making that change…"):
@@ -4517,9 +5242,19 @@ def _render_refine_controls(*, key_prefix: str) -> None:
                     provider_id=provider_id,
                     api_key=api_key,
                     image_bytes=base.artwork.image_bytes,
+                    reference_images=likenesses.pictures,
                     prompt=prompt,
                     model=model,
-                    size=spec.portrait_size,
+                    size=(
+                        _traced_size(spec)
+                        if likenesses.people
+                        else spec.portrait_size
+                    ),
+                    quality=(
+                        CAST_SCENE_QUALITY
+                        if cast or _is_shaded(st.session_state.current_metadata)
+                        else DEFAULT_QUALITY
+                    ),
                 )
     except GeneratorError as exc:
         # The chain is untouched, so a failed change costs nothing but the call.
@@ -4533,10 +5268,15 @@ def _render_refine_controls(*, key_prefix: str) -> None:
         chain, artwork, instruction, parent=current
     )
     st.session_state.current_version = len(st.session_state.doodle_versions) - 1
+    metadata = {**st.session_state.current_metadata, "instruction": instruction}
+    traced = _is_traced(metadata) or (
+        bool(likenesses.people) and not _is_shaded(metadata)
+    )
+    metadata = _with_tracing(metadata, traced=traced)
+    # Kept with the version too, for going back to it later.
+    artwork.metadata["traced"] = traced
     _set_current_artwork(
-        artwork.image_bytes,
-        title=st.session_state.current_title,
-        metadata={**st.session_state.current_metadata, "instruction": instruction},
+        artwork.image_bytes, title=st.session_state.current_title, metadata=metadata
     )
     # _set_current_artwork only sets current_raw: without rebuilding
     # quick_processed/quick_pdf here too, the result screen kept showing the
@@ -4847,6 +5587,143 @@ def _resolve_cast(character_ids) -> list[tuple[str, str, str, str, str]]:
     return resolve_cast(character_ids, _characters())
 
 
+# Angles of the same face past this add weight, not information.
+_MAX_SCENE_CLOSE_UPS = 3
+
+
+class _Likenesses(NamedTuple):
+    """The pictures that show who is in a scene, in the order the drawing
+    instructions introduce them."""
+
+    # Everyone's sheets, or their portrait, in cast order.
+    leads: tuple[bytes, ...]
+    # Then everyone's photo close-ups, in the same order.
+    close_ups: tuple[bytes, ...]
+    # How many of each belong to each character. No sheets means a portrait.
+    sheet_counts: tuple[int, ...]
+    close_up_counts: tuple[int, ...]
+    # The people drawn from sheets, each with their head from four sides.
+    people: tuple[tuple[str, bytes], ...]
+
+    @property
+    def pictures(self) -> tuple[bytes, ...]:
+        return (*self.leads, *self.close_ups)
+
+
+def _cast_likenesses(cast, *, limit: int) -> _Likenesses:
+    """What each character is drawn from, within what the service will look at.
+
+    A person with character sheets is drawn from those; anybody else from the
+    portrait in the library, which is the drawing the parent was shown. Room
+    goes first to one picture each, then a close-up each, then expressions,
+    then further close-ups, so nobody goes short while another has spares.
+    """
+
+    leads: list[list[bytes]] = []
+    expressions: list[tuple[bytes, ...]] = []
+    faces: list[tuple[bytes, ...]] = []
+    has_sheet: list[bool] = []
+    for character_id, _name, kind, *_rest in cast:
+        sheets = load_character_sheets(character_id) if kind == "person" else ()
+        has_sheet.append(bool(sheets))
+        leads.append(
+            [sheets[0] if sheets else load_character_image(character_id, portrait=True)]
+        )
+        expressions.append(sheets[1:])
+        faces.append(load_character_faces(character_id)[:_MAX_SCENE_CLOSE_UPS])
+
+    room = limit - len(leads)
+    counts = [0] * len(leads)
+
+    def add_close_ups(up_to: int) -> None:
+        nonlocal room
+        for index, found in enumerate(faces):
+            if room > 0 and counts[index] < min(up_to, len(found)):
+                counts[index] += 1
+                room -= 1
+
+    add_close_ups(1)
+    for index, sheet in enumerate(expressions):
+        if sheet and room > 0:
+            leads[index].append(sheet[0])
+            room -= 1
+    for up_to in range(2, _MAX_SCENE_CLOSE_UPS + 1):
+        add_close_ups(up_to)
+    return _Likenesses(
+        leads=tuple(picture for own in leads for picture in own),
+        close_ups=tuple(
+            picture for own, count in zip(faces, counts) for picture in own[:count]
+        ),
+        sheet_counts=tuple(
+            len(own) if drawn_from_sheet else 0
+            for own, drawn_from_sheet in zip(leads, has_sheet)
+        ),
+        close_up_counts=tuple(counts),
+        people=tuple(
+            (name, own[0])
+            for (_, name, *_rest), own, drawn_from_sheet in zip(cast, leads, has_sheet)
+            if drawn_from_sheet
+        ),
+    )
+
+
+def _traced_size(spec: ProviderSpec, *, square: bool = False) -> str:
+    if square:
+        return spec.traced_square_size or spec.square_size
+    return spec.traced_portrait_size or spec.portrait_size
+
+
+def _pencil_draft(key: tuple, **request) -> bytes:
+    """The pencil drawing to trace, kept until it has been traced.
+
+    It is paid for by the time the tracing is asked for. Should that fail,
+    trying again traces the drawing already made instead of buying another.
+    """
+
+    kept = st.session_state.get("untraced_draft")
+    if kept and kept[0] == key:
+        return kept[1]
+    draft = refine_with_provider(**request).image_bytes
+    st.session_state.untraced_draft = (key, draft)
+    return draft
+
+
+def _trace_page(
+    draft: bytes,
+    people: tuple[tuple[str, bytes], ...],
+    *,
+    level: str,
+    style: str,
+    model: str,
+    quality: str,
+    target: str = "A4 page",
+) -> GeneratedArtwork:
+    """A pencil drawing of real people, traced into a page to colour."""
+
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    people = people[: max(spec.max_reference_images - 1, 0)]
+    artwork = refine_with_provider(
+        provider_id=provider_id,
+        api_key=api_key,
+        prompt=build_traced_page_prompt(
+            [name for name, _sheet in people],
+            age_profile=level,
+            style_name=style,
+            target=target,
+        ),
+        reference_images=(draft, *(sheet for _name, sheet in people)),
+        model=model,
+        size=_traced_size(spec, square=target == "Round badge"),
+        quality=quality,
+    )
+    # What decides, now and whenever it is reopened, how it is cleaned.
+    artwork.metadata["traced"] = True
+    st.session_state.untraced_draft = None
+    return artwork
+
+
 def _cast_for_drawing() -> list[tuple[str, str, str, str, str]]:
     """The ticked ids, resolved against who is actually still saved."""
 
@@ -4959,6 +5836,8 @@ def _clear_generation_plan() -> None:
     st.session_state.generation_seconds = []
     st.session_state.generation_uses_references = False
     st.session_state.generation_references = ()
+    st.session_state.generation_people = ()
+    st.session_state.generation_draft = None
     st.session_state.generation_chosen_ids = []
     st.session_state.generation_pairing = False
     st.session_state.generation_random_seed_base = 0
@@ -5055,6 +5934,7 @@ def _build_generation_plan(idea: str) -> None:
         st.session_state.generation_seconds = []
         st.session_state.generation_uses_references = True
         st.session_state.generation_references = (dropped,)
+        st.session_state.generation_people = ()
         st.session_state.generation_chosen_ids = []
         st.session_state.generation_pairing = False
         st.session_state.generation_random_seed_base = 0
@@ -5084,39 +5964,31 @@ def _build_generation_plan(idea: str) -> None:
         # A drawing carrying any picture goes through refine_with_provider,
         # the call that takes references, rather than generate_with_provider.
         #
-        # For a saved character it is the portrait that is sent, not the
-        # photograph. The library shows the parent that drawing, so it is what
-        # every scene has to agree with; drawing from the photograph instead
-        # produced a second reading of the same face, close but not the same
-        # child. An earlier note here argued the opposite and was left in place
-        # when 2a74542 reversed the decision, so this comment sat contradicting
-        # itself and the code beneath it until 2026-08-31.
+        # For a saved character that is what Doodle has already drawn of them,
+        # their sheets or their portrait, and never a whole photograph: every
+        # scene has to agree with the drawing the parent approved, and one made
+        # from the photograph is a second reading of the same face, close but
+        # not the same child.
         #
         # A dropped picture is the other way round, because there is no
         # portrait: whatever was dropped is the only reference there is.
-        references = tuple(
-            load_character_image(character_id, portrait=True)
-            for character_id, *_ in chosen
+        likenesses = _cast_likenesses(
+            chosen, limit=spec.max_reference_images - (1 if dropped else 0)
         )
-        # The dropped picture goes last, after every portrait, because the
-        # ordinal words in the prompt are the only thing binding a picture to
-        # what it shows and build_character_scene_prompt introduces it in that
-        # position.
-        if dropped:
-            references = (*references, dropped)
-        # Each character's face close-ups go after everything else, as many
-        # as the provider has room for, in cast order.
-        room = spec.max_reference_images - len(references)
-        close_up_counts = []
-        for character_id, *_ in chosen:
-            cut = load_character_faces(character_id)[: max(room, 0)]
-            references = (*references, *cut)
-            close_up_counts.append(len(cut))
-            room -= len(cut)
+        # The dropped picture goes between the cast's own pictures and their
+        # close-ups, because the ordinal words in the prompt are the only thing
+        # binding a picture to what it shows and build_character_scene_prompt
+        # introduces it in that position.
+        references = (
+            *likenesses.leads,
+            *((dropped,) if dropped else ()),
+            *likenesses.close_ups,
+        )
         faces = list(
             scene_expressions(
                 [brief or idea for brief in briefs],
                 [name for _, name, _kind, _marks, _appearance in chosen],
+                looks=[appearance for *_rest, appearance in chosen],
                 provider_id=provider_id,
                 api_key=api_key,
             )
@@ -5141,13 +6013,18 @@ def _build_generation_plan(idea: str) -> None:
                 target="A4 page",
                 variation_brief=brief,
                 faces=face,
-                close_ups=close_up_counts,
+                close_ups=likenesses.close_up_counts,
+                sheets=likenesses.sheet_counts,
             )
             for brief, face in zip(briefs, faces)
             for level in levels
         ]
+        # A page to colour with a real person in it is drawn in pencil and then
+        # traced. A pencil picture is finished as it is.
+        people = () if STYLE_PRESETS[options["style"]].shaded else likenesses.people
     else:
         references = ()
+        people = ()
         faces = [""] * len(briefs)
         prompts = [
             build_colouring_prompt(
@@ -5155,7 +6032,11 @@ def _build_generation_plan(idea: str) -> None:
                 age_profile=level,
                 style_name=str(options["style"]),
                 target="A4 page",
-                extra_instructions="One clear subject or action, generous white space, no caption or text.",
+                extra_instructions=(
+                    ""
+                    if STYLE_PRESETS[options["style"]].shaded
+                    else "One clear subject or action, generous white space, no caption or text."
+                ),
                 variation_brief=brief,
             )
             for brief in briefs
@@ -5173,6 +6054,7 @@ def _build_generation_plan(idea: str) -> None:
             "level": level,
             "brief": brief,
             "faces": face,
+            "style": str(options["style"]),
             # A scene's grown-up sheet is drawn from the children's one just
             # before it rather than from the same words again, so its prompt
             # is built at drawing time when that first sheet exists.
@@ -5191,6 +6073,8 @@ def _build_generation_plan(idea: str) -> None:
     st.session_state.generation_seconds = []
     st.session_state.generation_uses_references = bool(chosen or dropped)
     st.session_state.generation_references = references
+    st.session_state.generation_people = people
+    st.session_state.generation_draft = None
     st.session_state.generation_chosen_ids = [
         character_id for character_id, *_ in chosen
     ]
@@ -5208,6 +6092,21 @@ def _recorded_or_chosen_cast() -> list[tuple[str, str, str, str, str]]:
     return _resolve_cast(list(st.session_state.get("generation_chosen_ids") or []))
 
 
+def _quality_for_plan(settings: dict) -> str:
+    """How carefully the planned pictures are drawn, which is also how long
+    they take: the waiting screen asks here too, so it compares like with like."""
+
+    shaded = any(
+        _is_shaded({"generation": job})
+        for job in st.session_state.get("generation_jobs") or []
+    )
+    if shaded or st.session_state.get("generation_chosen_ids"):
+        return CAST_SCENE_QUALITY
+    # Medium rather than low: low quality renders more fine detail as pale
+    # grey that the black/white pass then breaks up.
+    return str(settings.get("openai_quality", DEFAULT_QUALITY))
+
+
 def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
     """Draw exactly one picture from the frozen plan: one paid call.
 
@@ -5221,14 +6120,10 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
     api_key, _source = _provider_key(provider_id)
     settings = load_settings()
     model = _model_for(provider_id, spec, settings)
-    # Medium rather than low: low quality renders more fine detail as pale
-    # grey that the black/white pass then breaks up.
-    quality = str(settings.get("openai_quality", DEFAULT_QUALITY))
+    quality = _quality_for_plan(settings)
 
     job = st.session_state.generation_jobs[job_index]
     chosen_ids = list(st.session_state.generation_chosen_ids)
-    if chosen_ids:
-        quality = CAST_SCENE_QUALITY
 
     # A grown-up sheet is drawn FROM the children's one of the same scene, which
     # is the picture collected just before it. Drawn from the same words
@@ -5239,7 +6134,44 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
         pair_source = st.session_state.generation_collected[job_index - 1].image_bytes
 
     started = time.monotonic()
-    if pair_source is not None:
+    people = tuple(st.session_state.get("generation_people") or ())
+    if people:
+        # Both versions of a scene are traced from one pencil drawing, which is
+        # what makes them the same picture.
+        draft = (
+            st.session_state.get("generation_draft")
+            if job.get("pair_partner")
+            else None
+        )
+        if draft is None:
+            draft = _pencil_draft(
+                # Not the prompt: planning it again words the faces differently.
+                (
+                    "page",
+                    _current_generation_idea(),
+                    job["style"],
+                    job["level"],
+                    st.session_state.generation_references,
+                ),
+                provider_id=provider_id,
+                api_key=api_key,
+                prompt=job["prompt"],
+                reference_images=st.session_state.generation_references,
+                model=model,
+                size=spec.portrait_size,
+                quality=quality,
+            )
+            if st.session_state.get("generation_pairing"):
+                st.session_state.generation_draft = draft
+        artwork = _trace_page(
+            draft,
+            people,
+            level=str(job["level"]),
+            style=str(job["style"]),
+            model=model,
+            quality=quality,
+        )
+    elif pair_source is not None:
         # The first sheet leads, so the ordinal words in any cast introduction
         # still line up behind it; the cast is trimmed to leave it room rather
         # than letting the provider refuse the whole request.
@@ -5309,6 +6241,7 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
             quality=quality,
             size=spec.portrait_size,
             with_references=bool(st.session_state.generation_uses_references),
+            traced=bool(people),
         ),
     )
     st.session_state.generation_seconds = [
@@ -5319,6 +6252,8 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
     artwork.metadata["brief"] = job["brief"]
     artwork.metadata["faces"] = job.get("faces", "")
     artwork.metadata["detail_level"] = job["level"]
+    # What decides, now and whenever it is reopened, whether its greys are kept.
+    artwork.metadata["style"] = job.get("style", "")
     # Recorded so a later badge redraw draws whoever was actually in this
     # picture, never whoever happens to be ticked when that button is
     # pressed — see _recorded_cast.
@@ -5351,7 +6286,7 @@ def _finish_quick_generation() -> None:
     st.session_state.screen = "result"
 
 
-def _quick_clean(raw: bytes) -> bytes:
+def _quick_clean(raw: bytes, metadata: dict | None) -> bytes:
     """The same cleaning pass the result screen shows, cached by content.
 
     Shared with recording: a newly recorded entry's processed.png is this
@@ -5359,6 +6294,10 @@ def _quick_clean(raw: bytes) -> bytes:
     shows exactly what the result screen showed at the time.
     """
 
+    if _is_shaded(metadata):
+        return _cached_shaded(raw)
+    if _is_traced(metadata):
+        return _cached_traced(raw)
     # Take the tuned defaults rather than repeating them. A copied number here
     # was quietly undoing the threshold set everywhere else, on the very first
     # picture a new user sees.
@@ -5377,7 +6316,9 @@ def _quick_clean(raw: bytes) -> bytes:
 def _prepare_quick_outputs() -> None:
     """Clean the current picture and build its A4 PDF."""
 
-    processed = _quick_clean(st.session_state.current_raw)
+    processed = _quick_clean(
+        st.session_state.current_raw, st.session_state.current_metadata
+    )
     config = FullPageConfig(
         page_width_mm=210.0,
         page_height_mm=297.0,
@@ -5419,14 +6360,18 @@ def _prepare_pair_outputs() -> None:
         return
 
     fine = ProcessingOptions(despeckle_size=1, thicken_pixels=0)
-    processed = _cached_process(
-        raw,
-        fine.threshold,
-        fine.auto_invert,
-        fine.crop_whitespace,
-        fine.padding_percent,
-        fine.despeckle_size,
-        fine.thicken_pixels,
+    processed = (
+        _cached_traced(raw)
+        if _is_pair_traced(st.session_state.current_metadata)
+        else _cached_process(
+            raw,
+            fine.threshold,
+            fine.auto_invert,
+            fine.crop_whitespace,
+            fine.padding_percent,
+            fine.despeckle_size,
+            fine.thicken_pixels,
+        )
     )
     st.session_state.pair_processed = processed
     st.session_state.pair_pdf = create_full_page_pdf(processed, A4_SHEET)
@@ -5526,7 +6471,8 @@ def _render_badge_strip() -> None:
         st.image(preview, width="stretch")
         st.caption(
             "Your doodle fitted to a 58 mm badge. Doodle can draw it again "
-            "composed for the circle instead, which costs one generation."
+            "composed for the circle instead, which costs one generation, or two "
+            "with a real person in it."
         )
         if st.button(
             "Draw it for a badge",
@@ -5545,25 +6491,29 @@ def _render_badge_strip() -> None:
             settings = load_settings()
             options = quick_drawing_options(settings)
             model = _model_for(provider_id, spec, settings)
-            quality = str(settings.get("openai_quality", DEFAULT_QUALITY))
+            style = _style_for_change(str(options["style"]))
             # The cast this doodle was actually drawn with, not whoever is
             # ticked right now: ticking someone after the fact must not put
             # them into a picture — a sample, or an ordinary idea drawn
             # with no cast — that never had them.
             chosen = _recorded_cast()
+            quality = (
+                CAST_SCENE_QUALITY
+                if chosen or STYLE_PRESETS[style].shaded
+                else str(settings.get("openai_quality", DEFAULT_QUALITY))
+            )
 
             try:
                 with _mark_in_flight("busy_badge"):
                     with st.spinner("Composing it for a badge…"):
                         if chosen:
-                            # The same portrait the scene was drawn from,
+                            # The same pictures the scene was drawn from,
                             # so a badge of your daughter is the same girl as
                             # the page it was cut from.
-                            references = tuple(
-                                load_character_image(character_id, portrait=True)
-                                for character_id, *_ in chosen
+                            likenesses = _cast_likenesses(
+                                chosen, limit=spec.max_reference_images
                             )
-                            artwork = refine_with_provider(
+                            request = dict(
                                 provider_id=provider_id,
                                 api_key=api_key,
                                 prompt=build_character_scene_prompt(
@@ -5573,15 +6523,39 @@ def _render_badge_strip() -> None:
                                         for _, name, kind, marks, appearance in chosen
                                     ],
                                     age_profile=str(options["age_profile"]),
-                                    style_name=str(options["style"]),
+                                    style_name=style,
                                     target="Round badge",
                                     extra_instructions=_BADGE_REDRAW_EXTRA_INSTRUCTIONS,
+                                    close_ups=likenesses.close_up_counts,
+                                    sheets=likenesses.sheet_counts,
                                 ),
-                                reference_images=references,
+                                reference_images=likenesses.pictures,
                                 model=model,
                                 size=spec.square_size,
                                 quality=quality,
                             )
+                            if likenesses.people and not STYLE_PRESETS[style].shaded:
+                                level = str(options["age_profile"])
+                                artwork = _trace_page(
+                                    _pencil_draft(
+                                        (
+                                            "badge",
+                                            idea,
+                                            style,
+                                            level,
+                                            likenesses.pictures,
+                                        ),
+                                        **request,
+                                    ),
+                                    likenesses.people,
+                                    level=level,
+                                    style=style,
+                                    model=model,
+                                    quality=quality,
+                                    target="Round badge",
+                                )
+                            else:
+                                artwork = refine_with_provider(**request)
                         else:
                             artworks = generate_with_provider(
                                 provider_id=provider_id,
@@ -5590,7 +6564,7 @@ def _render_badge_strip() -> None:
                                     build_colouring_prompt(
                                         idea,
                                         age_profile=str(options["age_profile"]),
-                                        style_name=str(options["style"]),
+                                        style_name=style,
                                         target="Round badge",
                                         extra_instructions=_BADGE_REDRAW_EXTRA_INSTRUCTIONS,
                                     )
@@ -5603,6 +6577,7 @@ def _render_badge_strip() -> None:
             except GeneratorError as exc:
                 _show_guidance(exc.code, detail=str(exc))
             else:
+                artwork.metadata["style"] = style
                 st.session_state.candidates = []
                 _adopt_artwork(
                     artwork,
@@ -5755,8 +6730,8 @@ _WAITING_CHART_CSS = """
     border-radius:10px 10px 4px 4px;
     background:#fff;border:2.5px solid #e6e9ee;
     display:block;box-sizing:border-box;
-    animation:wait-fill-__I__ 5s ease-out forwards;
-    animation-delay:calc(var(--i) * 5s);
+    animation:wait-fill-__I__ __STEP__s ease-out forwards;
+    animation-delay:calc(var(--i) * __STEP__s);
   }
   @keyframes wait-fill-__I__{
     0%{background:#fff;border-color:#e6e9ee;transform:translateY(0)}
@@ -5775,7 +6750,7 @@ _WAITING_CHART_CSS = """
     position:absolute;top:0;left:0;width:calc((100% + 4px)/18);
     text-align:center;line-height:1;font-family:Georgia,serif;
     font-size:1.15rem;color:#f5a623;
-    animation:wait-spark-__I__ 90s steps(18,end) forwards;
+    animation:wait-spark-__I__ __AXIS__s steps(18,end) forwards;
   }
   @keyframes wait-spark-__I__{to{transform:translateX(1800%)}}
   .wait-hist__axis{display:flex;font-size:.72rem;color:#a9adb5;margin-top:-4px}
@@ -5871,9 +6846,10 @@ def _current_settings_key() -> str:
     return settings_key(
         provider=provider_id,
         model=_model_for(provider_id, spec, settings),
-        quality=str(settings.get("openai_quality", DEFAULT_QUALITY)),
+        quality=_quality_for_plan(settings),
         size=spec.portrait_size,
         with_references=bool(st.session_state.get("generation_uses_references")),
+        traced=bool(st.session_state.get("generation_people")),
     )
 
 
@@ -5893,19 +6869,28 @@ def _waiting_chart_html(job_index: int) -> str:
     coloured in and its "taking a while" note already showing.
     """
 
-    durations = recent_durations(load_timings())
-    counts = histogram(durations)
+    # Drawn in pencil and then traced, a page of a real person takes twice as
+    # long, so it is measured against its own kind on an axis twice the length.
+    traced = bool(st.session_state.get("generation_people"))
+    step = TRACED_BUCKET_SECONDS if traced else BUCKET_SECONDS
+    durations = recent_durations(load_timings(), traced=traced)
+    counts = histogram(durations, bucket_seconds=step)
     heights = bar_heights(counts, tallest_px=104, floor_px=10)
     # Drawn even with nothing recorded: an empty axis with the marker walking
     # along it says more about whether anything is happening than a sentence
     # explaining that Doodle cannot say.
-    slowest = max(durations) if durations else AXIS_SECONDS
+    slowest = max(durations) if durations else step * BUCKET_COUNT
 
     bars = "".join(
         f'<i style="--i:{index};height:{height}px"></i>'
         for index, height in enumerate(heights)
     )
-    if not durations:
+    if not durations and traced:
+        caption = (
+            "Doodle draws real people in pencil first, then traces that into your "
+            "page, so this takes two to three minutes."
+        )
+    elif not durations:
         caption = "Nothing drawn yet, so this one puts the first mark on the chart."
     elif len(durations) == 1:
         caption = (
@@ -5913,17 +6898,28 @@ def _waiting_chart_html(job_index: int) -> str:
             "and where this one has got to."
         )
     else:
-        caption = f"Your last {len(durations)} drawings, and where this one has got to."
+        caption = (
+            f"Your last {len(durations)} drawings{' of real people' if traced else ''}, "
+            "and where this one has got to."
+        )
 
     css = _WAITING_CHART_CSS.replace("__I__", str(job_index))
     css = css.replace("__SLOWEST__", f"{slowest:.0f}")
+    css = css.replace("__STEP__", str(step)).replace(
+        "__AXIS__", str(step * BUCKET_COUNT)
+    )
+    halfway, end = (
+        ("a minute and a half", "three minutes")
+        if traced
+        else ("45 seconds", "a minute and a half")
+    )
     return (
         f"<style>{css}</style>"
         f'<div class="wait-hist" aria-hidden="true">'
         f'<div class="wait-hist__bars">{bars}</div>'
         f'<div class="wait-hist__rail"><div class="wait-hist__spark">\u2726</div></div>'
         f'<div class="wait-hist__axis"><span>straight away</span>'
-        f"<span>45 seconds</span><span>a minute and a half</span></div>"
+        f"<span>{halfway}</span><span>{end}</span></div>"
         f"</div>"
         f'<div class="wait-hist__cap">{html.escape(caption)}</div>'
         f'<div class="wait-note wait-note--slow">This one is taking longer than '
@@ -6371,6 +7367,7 @@ def _render_first_result() -> None:
     # scratch. Since alternatives started coming back genuinely different, that
     # no longer returned anything like what was on screen; it now changes the
     # picture itself.
+    _render_likeness_help()
     _render_refine_controls(key_prefix="result")
 
     # Below changing the picture, not above it. Changing what is on screen is
@@ -6824,6 +7821,7 @@ with create_tab:
                             )
                         for artwork, brief in zip(artworks, briefs):
                             artwork.metadata["brief"] = brief
+                            artwork.metadata["style"] = style_name
                         st.session_state.candidates = artworks
                         first = artworks[0]
                         _set_current_artwork(
@@ -6967,47 +7965,51 @@ with create_tab:
         )
         st.subheader(st.session_state.current_title or "Selected artwork")
 
-        controls_1, controls_2, controls_3 = st.columns(3)
-        with controls_1:
-            threshold = st.slider(
-                "Black/white threshold",
-                min_value=80,
-                max_value=250,
-                value=240,
-                help="Higher values retain more faint grey marks as black.",
+        shaded = _is_shaded(st.session_state.current_metadata)
+        if shaded or _is_traced(st.session_state.current_metadata):
+            st.caption(
+                "A pencil drawing keeps its shading, so there is nothing to clean up."
+                if shaded
+                else "This was traced from a pencil drawing. Its faces hang on fine "
+                "lines that cleaning would blot, so only the paper is whitened."
             )
-            auto_invert = st.checkbox(
-                "Correct a dark background automatically", value=True
+            processed = _quick_clean(
+                st.session_state.current_raw, st.session_state.current_metadata
             )
-        with controls_2:
-            thicken_pixels = st.slider(
-                "Thicken lines", min_value=0, max_value=3, value=0
-            )
-            despeckle_label = st.selectbox(
-                "Remove tiny specks", ["Off", "Light", "Strong"]
-            )
-            despeckle_size = {"Off": 0, "Light": 3, "Strong": 5}[despeckle_label]
-        with controls_3:
-            crop_whitespace = st.checkbox("Crop excess white space", value=True)
-            padding_percent = st.slider("White padding after crop", 0.0, 20.0, 5.0, 0.5)
+        else:
+            controls_1, controls_2, controls_3 = st.columns(3)
+            with controls_1:
+                threshold = st.slider(
+                    "Black/white threshold",
+                    min_value=80,
+                    max_value=250,
+                    value=240,
+                    help="Higher values retain more faint grey marks as black.",
+                )
+                auto_invert = st.checkbox(
+                    "Correct a dark background automatically", value=True
+                )
+            with controls_2:
+                thicken_pixels = st.slider(
+                    "Thicken lines", min_value=0, max_value=3, value=0
+                )
+                despeckle_label = st.selectbox(
+                    "Remove tiny specks", ["Off", "Light", "Strong"]
+                )
+                despeckle_size = {"Off": 0, "Light": 3, "Strong": 5}[despeckle_label]
+            with controls_3:
+                crop_whitespace = st.checkbox("Crop excess white space", value=True)
+                padding_percent = st.slider("White padding after crop", 0.0, 20.0, 5.0, 0.5)
 
-        processed = _cached_process(
-            st.session_state.current_raw,
-            threshold,
-            auto_invert,
-            crop_whitespace,
-            padding_percent,
-            despeckle_size,
-            thicken_pixels,
-        )
-        processing_options = ProcessingOptions(
-            threshold=threshold,
-            auto_invert=auto_invert,
-            crop_whitespace=crop_whitespace,
-            padding_percent=padding_percent,
-            despeckle_size=despeckle_size,
-            thicken_pixels=thicken_pixels,
-        )
+            processed = _cached_process(
+                st.session_state.current_raw,
+                threshold,
+                auto_invert,
+                crop_whitespace,
+                padding_percent,
+                despeckle_size,
+                thicken_pixels,
+            )
 
         image_left, image_right = st.columns(2)
         with image_left:
@@ -7024,7 +8026,10 @@ with create_tab:
         metric_1.metric("Processed width", f"{metrics['width_px']:,} px")
         metric_2.metric("Processed height", f"{metrics['height_px']:,} px")
         metric_3.metric("Black ink coverage", f"{metrics['ink_percent']:.2f}%")
-        if metrics["ink_percent"] > 35:
+        if shaded:
+            # Plenty of dark is what shading is, and says nothing is wrong.
+            pass
+        elif metrics["ink_percent"] > 35:
             _show_guidance(
                 "too_much_ink",
                 detail=(

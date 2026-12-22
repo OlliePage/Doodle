@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -246,6 +247,84 @@ def locate_faces(
     if not isinstance(entries, list) or len(entries) != len(photos):
         return nothing
     return [_box(entry) for entry in entries]
+
+
+# Ollie, 21 December 2026: "what if theres multiple people in the shot? what if
+# the subject is far away or with a huge distraction?" Distance and blur are
+# measured in photo_check.py. What is across a face, and whose face it is, has
+# to be looked at.
+_IN_THE_WAY_INSTRUCTION = (
+    "An artist will draw one person's portrait from the attached close-up "
+    "photographs ({count} of them), numbered from 1 in the order attached. For "
+    "each one, look at the largest face and say whether anything stops the "
+    "artist seeing its real shape and features: sunglasses, a hat or hair over "
+    "the eyes, a hand, food, a toy, a mask, another person, face paint, a phone "
+    "filter, or hard shadow or glare across it. Ordinary glasses, a beard, "
+    "everyday make-up, any expression, and a hat that leaves the face clear are "
+    "all fine and count as no.\n"
+    'Reply with only a JSON object: {{"photographs": [{{"hidden": "no", "by": '
+    '""}}], "somebody_else": []}}. Give one entry per photograph, in order. '
+    '"hidden" is "no", "partly" when some of the face is lost but the eyes and '
+    'most of it can be seen, or "mostly" when the eyes or most of the face '
+    'cannot be seen as they really are. "by" names what is in the way in a few '
+    'plain words, such as "sunglasses" or "a hand over the mouth". '
+    '"somebody_else" lists the numbers of any photographs that plainly show a '
+    "different person from the others, such as an adult among pictures of a "
+    "child. A different day, haircut, light or expression is not a different "
+    "person."
+)
+
+
+@dataclass(frozen=True)
+class InTheWay:
+    """What a look at one close-up found between the artist and the face."""
+
+    hidden: str = "no"
+    by: str = ""
+    somebody_else: bool = False
+
+
+def whats_in_the_way(
+    close_ups: Sequence[bytes], *, provider_id: str, api_key: str
+) -> list[InTheWay]:
+    """Look at each close-up for anything measurements cannot see. One request
+    for all of them. Raises GeneratorError when no usable answer comes back:
+    calling a face clear that nobody has looked at is the fault this exists to
+    prevent."""
+
+    if not close_ups or not all(close_ups):
+        raise ValueError("A photograph is required.")
+    spec = _vision_provider(provider_id, api_key)
+    reply = _ask_about_photos(
+        spec,
+        api_key,
+        tuple(close_ups),
+        _IN_THE_WAY_INSTRUCTION.format(count=len(close_ups)),
+        "check",
+    )
+    try:
+        payload = json.loads(reply[reply.find("{") : reply.rfind("}") + 1])
+        entries = payload["photographs"]
+        others = {int(number) for number in payload.get("somebody_else") or ()}
+        found = [
+            InTheWay(
+                hidden=str(entry["hidden"]).strip().lower(),
+                by=str(entry.get("by") or "").strip().rstrip("."),
+                somebody_else=number in others,
+            )
+            for number, entry in enumerate(entries, start=1)
+        ]
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise GeneratorError(
+            f"{spec.label} gave no clear answer about the photographs.",
+            code="appearance_failed",
+        ) from exc
+    if len(found) != len(close_ups):
+        raise GeneratorError(
+            f"{spec.label} did not answer about every photograph.",
+            code="appearance_failed",
+        )
+    return found
 
 
 def locate_face(photo: bytes, *, provider_id: str, api_key: str) -> Box | None:

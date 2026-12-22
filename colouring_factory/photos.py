@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from io import BytesIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -72,7 +73,7 @@ def prepare_photo(photo_bytes: bytes, max_edge: int = MAX_PHOTO_EDGE_PX) -> byte
     if max_edge < 1:
         raise ValueError("The pixel cap must be at least one pixel.")
 
-    flattened = _upright_rgb(photo_bytes)
+    flattened = upright_rgb(photo_bytes)
     if max(flattened.size) > max_edge:
         flattened.thumbnail((max_edge, max_edge), Image.LANCZOS)
     return _bare_png(flattened)
@@ -103,7 +104,7 @@ def face_close_up(
     if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1) or room <= 0:
         raise ValueError("That is not a box around a face.")
 
-    image = _upright_rgb(photo_bytes)
+    image = upright_rgb(photo_bytes)
     width, height = image.size
     head_width = (right - left) * width
     head_height = (bottom - top) * height
@@ -125,7 +126,64 @@ def face_close_up(
     return _bare_png(close_up)
 
 
-def _upright_rgb(photo_bytes: bytes) -> Image.Image:
+# How much of the picture around a measured face a close-up takes in, as a
+# multiple of the face's height from eyebrows to chin: all of the hair, the neck
+# and the top of the shoulders, so the face itself fills a good 40% of it.
+_HEAD_REACH = 2.4
+_HEAD_CENTRE = 0.38
+
+
+def head_close_up(
+    photo_bytes: bytes | Image.Image,
+    box: tuple[float, float, float, float],
+    eyes: tuple[tuple[float, float], tuple[float, float]] | None = None,
+) -> bytes:
+    """A square, level close-up of the head whose measured face `box` marks.
+
+    Unlike face_close_up this trusts the box, so it is much tighter, and turns
+    the picture until the eyes are level: a tilted head otherwise reads as a
+    lopsided face. Where the head is near an edge the space beyond it is left
+    white. Shifting the crop back inside the picture instead is how one stored
+    close-up came to show a child's dress.
+    """
+
+    image = upright_rgb(photo_bytes)
+    width, height = image.size
+    left, top, right, bottom = box
+    tall = (bottom - top) * height
+    if tall <= 0 or right <= left:
+        raise ValueError("That is not a box around a face.")
+    centre_x = (left + right) / 2 * width
+    centre_y = (top + (bottom - top) * _HEAD_CENTRE) * height
+    half = tall * _HEAD_REACH / 2
+
+    tilt = 0.0
+    if eyes is not None:
+        (x1, y1), (x2, y2) = eyes
+        tilt = math.degrees(math.atan2((y2 - y1) * height, (x2 - x1) * width))
+        # Past this the "eyes" are more likely a side view than a tilted head.
+        if abs(tilt) > 45:
+            tilt = 0.0
+
+    # Room for the corners a turned square swings through.
+    reach = math.ceil(half * 1.5)
+    area = Image.new("RGB", (reach * 2, reach * 2), "white")
+    area.paste(image, (round(reach - centre_x), round(reach - centre_y)))
+    if tilt:
+        area = area.rotate(tilt, resample=Image.BICUBIC, fillcolor="white")
+    edge = round(half)
+    close_up = area.crop((reach - edge, reach - edge, reach + edge, reach + edge))
+    return _bare_png(
+        close_up.resize((MAX_CLOSE_UP_EDGE_PX, MAX_CLOSE_UP_EDGE_PX), Image.LANCZOS)
+    )
+
+
+def upright_rgb(photo_bytes: bytes | Image.Image) -> Image.Image:
+    """The photograph the right way up. One already opened comes straight back,
+    because opening a 48-megapixel HEIC takes most of a second."""
+
+    if isinstance(photo_bytes, Image.Image):
+        return photo_bytes
     if not photo_bytes:
         raise ValueError("No photograph was supplied.")
 

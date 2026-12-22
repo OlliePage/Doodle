@@ -9,7 +9,7 @@ fi
 
 source .venv/bin/activate
 
-if ! python -c "import streamlit, openai, PIL, reportlab, fitz, pypdf" >/dev/null 2>&1; then
+if ! python -c "import streamlit, openai, PIL, reportlab, fitz, pypdf, Vision" >/dev/null 2>&1; then
   echo "Installing Doodle dependencies..."
   python -m pip install --upgrade pip
   python -m pip install -r requirements.txt

@@ -33,11 +33,13 @@ illustration. Print geometry remains deterministic.
 - Saved characters — people, toys or anything else recognisable — kept on this
   computer from a reference photograph
 - Any picture drawn with your saved characters in it, in their likeness
-- A caricature portrait drawn for each saved character as soon as they are
-  added
+- Photos of a person checked before anything is drawn, with a verdict on each
+- Character sheets for every person: their head from four sides and with six
+  expressions, which every later picture is drawn from
+- A lifelike pencil style, shaded and finished, beside the colouring styles
 - A free 58 mm badge preview beneath every finished doodle, with a redraw
   composed for the circle
-- HEIC/HEIF photo upload for a character's reference photo, via `pillow-heif`,
+- HEIC/HEIF photo upload for a character's reference photos, via `pillow-heif`,
   since an iPhone saves photos in a format Pillow cannot open on its own
 - Printer calibration with optional horizontal and vertical compensation
 - Automated tests for geometry and PDF page boxes
@@ -147,6 +149,77 @@ model, so it falls back to Doodle's own variation rules. Either way the
 drawing style, age profile and composition rules stay identical between
 alternatives, so what differs is the interpretation rather than the drawing
 conventions. The studio shows the plan under **How the alternatives differ**.
+
+### People, from photos to character sheets
+
+**Checking the photos.** Add up to six photos of somebody. On a Mac, Doodle
+finds every face with the Vision framework built into macOS, on the computer
+itself and free of charge, and marks each photo *Great*, *Usable* or *Won't
+help*, with the reason: too small, blurred, too dark, cut off, or turned
+away. What it shows is the close-up it will draw from. If several people are
+in a photo you say which one is meant. The set then gets one answer: whether
+it is enough, and which angle would help most next. The best set is one from
+the front, one with the head turned to the side, and one laughing.
+
+Sunglasses, a hand, food or face paint can measure as a perfect face, so the
+close-ups also go to the text model, which says what is in the way of each. It
+usually notices a photo of somebody else in the set too. If that look fails, the
+screen says it was not done. A busy background does not matter, because only the
+face is cut out and used.
+
+**The photos or the drawing?** When a drawing does not look like somebody, one
+of the two is at fault, and Doodle says which. At least one *Great* photo from
+the front means the photos are good enough, so correct the drawing or draw it
+again. Otherwise the photos are the weak point, and it says what to add. This
+shows while you look over the sheets, on the person's card, and under a finished
+picture in **Doesn't look like them?**
+
+The rules live in `photo_check.py` and the face finder in `faces.py`. On
+Windows and Linux there is no built-in finder, so a text model is asked where
+the face is and the photos get no verdicts.
+
+**Drawing the sheets.** From the close-ups Doodle draws two pencil sheets,
+the way a games studio does before building a character: the head from four
+sides, then six expressions. You see them beside the photo before anything is
+saved. If something is wrong, say so in the box ("her chin is smaller") and
+the sheets are drawn again with that put right. The portraits to choose from
+are traced from the heads on the expression sheet. This costs two generations
+plus one for each portrait offered.
+
+They are saved in the character's folder as `angles.png` and
+`expressions.png`. Scenes, badges and changes attach them, with close-ups in
+whatever room the provider leaves. Google takes four pictures, so with
+several people in the scene each gets a sheet first and extras share the
+rest. Anybody saved before sheets existed has a **Draw their character
+sheets** button on the characters screen.
+
+**Colouring pages of real people are traced.** Asked for outlines straight away,
+the image model draws a rounder, more ordinary face. So a page with somebody
+who has sheets is drawn in pencil first and then traced, with their sheet beside
+it to check the face against. That is two generations a page and two to
+three minutes. A pair is traced twice from one pencil drawing. The tracing is done at a
+larger size where the provider has one, because a face in a scene is small and
+its fine lines would run together. A traced page also skips the clean-up to pure
+black and white, which turns pale lines solid black and fills in the eyes. Only
+the paper is whitened.
+
+Toys, pets and anything else have no sheets. They are drawn from the portrait,
+straight to outlines, as before.
+
+**One of each.** No picture shows the same character twice, and anybody
+invented to fill a scene is told to look like somebody else. The exception is
+an idea that asks for it: twins, copies, or a reflection in a mirror.
+
+### Lifelike pencil
+
+This style asks for a finished, shaded graphite drawing instead of a colouring
+page. Shading does not survive the usual clean-up to pure black and white, so
+a pencil picture gets its own: grey, with the paper lifted to white. The style
+is stored with the picture, so reopening it from History, changing it or
+turning it into a badge keeps the pencil whatever the homepage is set to by
+then. The age setting, the grown-up pairing and **Colour it in for me** do not
+apply and are not offered. It always draws at high quality and takes about a
+minute.
 
 ### Changing a picture
 
@@ -262,6 +335,7 @@ colouring_factory/
   calibration.py              Printer compensation
   credentials.py              Provider keys stored on this computer
   demo.py                     Built-in artwork catalogue
+  faces.py                    Finding faces with macOS Vision
   generators.py               AI image providers
   guidance.py                 What each failure means and how to fix it
   history.py                  The chain of versions behind a refined picture
@@ -269,9 +343,11 @@ colouring_factory/
   layouts.py                  Millimetre geometry and grids
   models.py                   Typed configuration objects
   pdf_export.py               PDF creation
+  photo_check.py              Whether a photo will make a likeness
   preview.py                  PDF-to-PNG preview
   prompts.py                  Colouring-art prompt factory
   providers.py                The image providers Doodle can use
+  sheets.py                   Cutting single heads from a character sheet
   storage.py                  Saved doodles and settings
   variations.py               Turning one idea into distinct scenes
 assets/                       Original demo line art
@@ -285,7 +361,10 @@ tests/                        Geometry, export and smoke tests
 
 - Generated artwork is raster PNG rather than editable vector SVG.
 - A free-form image model may alter a recurring character between
-  generations.
+  generations. Character sheets make this much rarer for people, not
+  impossible.
+- Doodle cannot score a likeness. Four text models were tried and could not
+  tell a good portrait from a poor one, so a person decides.
 - Anatomical and complexity scoring is not automated; you choose the
   acceptable picture visually.
 - Calibration corrects generated content dimensions but cannot remove a
