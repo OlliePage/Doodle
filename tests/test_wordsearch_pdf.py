@@ -117,8 +117,16 @@ def test_the_sheet_uses_the_childrens_typefaces() -> None:
 def test_no_title_is_ever_wider_than_the_frame() -> None:
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
-    from colouring_factory.wordsearch_pdf import DISPLAY, _content_box, title_layout
+    from colouring_factory.wordsearch_pdf import (
+        DISPLAY,
+        _content_box,
+        _register_fonts,
+        title_layout,
+    )
 
+    # Making a sheet does this first. Left out, the test passed only when an
+    # earlier one in the same process had made a sheet.
+    _register_fonts()
     left, _bottom, right, _top = _content_box()
     width = right - left
     for title in (

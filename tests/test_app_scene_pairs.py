@@ -86,7 +86,7 @@ def _draw(scenes: int = 3) -> AppTest:
     )
     at = AppTest.from_file(APP, default_timeout=120)
     at.run()
-    at.text_input(key="home_prompt").set_value("the first Christmas").run()
+    at.text_input(key="home_prompt").set_value("the first Christmas")
     next(b for b in at.button if b.label == "Draw it").click().run()
     assert not at.exception
     assert at.session_state["screen"] == "result"
@@ -194,7 +194,7 @@ def test_a_provider_that_takes_no_pictures_is_not_asked_for_pairs(
     at = AppTest.from_file(APP, default_timeout=120)
     at.run()
     assert not [box for box in at.checkbox if box.key == "home_pair_grown_up"]
-    at.text_input(key="home_prompt").set_value("the first Christmas").run()
+    at.text_input(key="home_prompt").set_value("the first Christmas")
     next(b for b in at.button if b.label == "Draw it").click().run()
     assert not at.exception
     assert len(drawn["calls"]) == 3

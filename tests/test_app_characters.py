@@ -1782,7 +1782,7 @@ def test_the_add_screen_offers_a_route_to_connect_when_no_key_is_present(
     key_box = next(
         widget for widget in at.text_input if widget.label == "OpenAI API key"
     )
-    at = key_box.set_value("sk-newly-pasted").run()
+    key_box.set_value("sk-newly-pasted")
     at = next(button for button in at.button if button.label == "Connect").click().run()
 
     assert not at.exception

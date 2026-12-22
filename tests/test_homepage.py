@@ -21,6 +21,12 @@ def _homepage() -> AppTest:
     return AppTest.from_file(APP, default_timeout=60).run()
 
 
+# Below, an idea is typed and the button pressed in one run, as a browser sends
+# them. Since Streamlit 1.69 AppTest holds back what is typed in a form until
+# the form is submitted, and forgets it if the page reruns first, so a .run()
+# between the two would submit an empty box.
+
+
 def _draw_it(app: AppTest):
     for button in app.button:
         if button.label == "Draw it":
@@ -45,7 +51,7 @@ def test_typing_alone_does_not_leave_the_homepage() -> None:
 
 def test_the_button_is_what_leaves_the_homepage() -> None:
     app = _homepage()
-    app.text_input[0].set_value("a red bus").run()
+    app.text_input[0].set_value("a red bus")
     _draw_it(app).click().run()
 
     assert app.session_state["screen"] != "home"
@@ -61,7 +67,7 @@ def test_submitting_an_empty_prompt_stays_put() -> None:
 
 def test_submitting_only_whitespace_stays_put() -> None:
     app = _homepage()
-    app.text_input[0].set_value("   ").run()
+    app.text_input[0].set_value("   ")
     _draw_it(app).click().run()
 
     assert app.session_state["screen"] == "home"

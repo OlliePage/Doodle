@@ -62,7 +62,7 @@ def _word_search_home(difficulty: str = "4-5 years") -> AppTest:
 
 
 def _make(at: AppTest, text: str) -> AppTest:
-    at.text_input(key="home_prompt").set_value(text).run()
+    at.text_input(key="home_prompt").set_value(text)
     button = next(b for b in at.button if b.label == "Make the word search")
     button.click().run()
     return at
