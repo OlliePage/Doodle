@@ -6,7 +6,6 @@ import pytest
 
 from colouring_factory import variations
 from colouring_factory.prompts import (
-    build_character_portrait_prompt,
     DEFAULT_STYLE,
     EVERYONE_ELSE_RULE,
     ONE_OF_EACH_RULE,
@@ -17,6 +16,7 @@ from colouring_factory.prompts import (
     build_character_scene_prompt,
     build_colouring_prompt,
     build_refinement_prompt,
+    build_traced_page_prompt,
 )
 from colouring_factory.storage import quick_drawing_options
 from colouring_factory.variations import scene_expressions  # the real one
@@ -76,11 +76,25 @@ def test_a_pencil_scene_asks_for_shading_and_none_of_the_line_rules() -> None:
     assert _flat(VISUAL_RULES) not in _flat(prompt)
 
 
-def test_an_outline_scene_never_asks_for_shading() -> None:
-    prompt = build_character_scene_prompt("at the beach", [ARIA], sheets=[2])
+def test_a_page_of_a_real_person_starts_as_a_pencil_drawing_to_trace() -> None:
+    """Drawn straight to outlines, Aria came back as a different child."""
 
-    assert PENCIL_FINISH not in prompt
-    assert _flat(VISUAL_RULES) in _flat(prompt)
+    prompt = _flat(
+        build_character_scene_prompt(
+            "at the beach", [ARIA], sheets=[2], age_profile="4-5 years"
+        )
+    )
+
+    assert "lifelike pencil illustration" in prompt
+    assert "A colouring page for a preschool child will be traced from this" in prompt
+    assert _flat(VISUAL_RULES) not in prompt
+
+
+def test_a_toy_is_still_drawn_straight_to_outlines() -> None:
+    prompt = _flat(build_character_scene_prompt("at the beach", [TED]))
+
+    assert _flat(VISUAL_RULES) in prompt
+    assert "graphite" not in prompt
 
 
 def test_sheets_and_portraits_are_counted_in_the_order_they_are_attached() -> None:
@@ -129,16 +143,16 @@ def test_a_pencil_drawing_has_no_grown_up_sheet_to_pair_with() -> None:
     assert options["pair_grown_up"] is False
 
 
-def test_a_portrait_from_a_sheet_does_not_get_the_cartoon_rule() -> None:
-    """Found drawing a man with cropped hair on 21 December 2026: his sheet was
-    right and his portraits had curls, because they still carried the rule
-    written for drawing straight from photographs."""
+def test_the_tracing_moves_nothing_and_checks_each_face_against_its_sheet() -> None:
+    prompt = _flat(build_traced_page_prompt(["Aria", "Rob"], age_profile="6-9 years"))
 
-    prompt = " ".join(
-        build_character_portrait_prompt(
-            "Rob", "person", "", close_ups=2, from_sheet=True
-        ).split()
+    assert "This is a tracing, not a new drawing" in prompt
+    assert "the second is Aria's; the third is Rob's" in prompt
+    assert "a school-age child can colour" in prompt
+    assert _flat(VISUAL_RULES) in prompt
+
+
+def test_a_traced_badge_keeps_its_corners_empty() -> None:
+    assert "leave the four corners empty" in _flat(
+        build_traced_page_prompt(["Aria"], target="Round badge")
     )
-
-    assert "friendly cartoon" not in prompt
-    assert "never as curls, waves or locks it does not have" in prompt

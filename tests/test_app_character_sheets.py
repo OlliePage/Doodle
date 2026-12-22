@@ -23,6 +23,7 @@ from colouring_factory.characters import (
     load_character_sheets,
     save_character,
 )
+from colouring_factory.appearance import InTheWay
 from colouring_factory.faces import Face
 from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork
@@ -76,6 +77,11 @@ def _connected(monkeypatch) -> None:
     monkeypatch.setattr(appearance, "describe_appearance", lambda *a, **k: "Brown eyes.")
     monkeypatch.setattr(
         appearance, "locate_faces", lambda photos, **k: pytest.fail("asked a model")
+    )
+    monkeypatch.setattr(
+        appearance,
+        "whats_in_the_way",
+        lambda close_ups, **k: [InTheWay() for _ in close_ups],
     )
     _plant_faces(monkeypatch)
 
@@ -166,8 +172,11 @@ def test_a_person_is_drawn_as_sheets_first_and_saved_with_them(calls) -> None:
     assert "character model sheet" in calls[0]["prompt"]
     assert calls[0]["size"] == "1536x1024"
     angles = _picture(201)
-    for call in calls[1:]:
-        assert call["reference_images"] == (angles, _picture(50))
+    assert calls[1]["reference_images"] == (angles, _picture(50))
+    # The portraits are traced, one head each, never drawn afresh.
+    traced = [call["reference_images"] for call in calls[2:]]
+    assert all(len(pictures) == 1 for pictures in traced)
+    assert all("This is a tracing" in call["prompt"] for call in calls[2:])
     assert not list_characters(), "saved before the parent looked at the sheets"
 
     at = _press(at, key="pick_portrait_0")
@@ -288,10 +297,17 @@ def test_a_scene_is_drawn_from_the_sheets_not_the_portrait(calls) -> None:
     at = _draw_scene([aria_id, ted_id])
 
     assert not at.exception
+    assert len(calls) == 2
     assert calls[0]["reference_images"] == (*SHEETS, _picture(30), _picture(50))
     prompt = " ".join(calls[0]["prompt"].split())
     assert "The third picture is Doodle's drawing of Ted" in prompt
     assert "Big dark brown eyes" not in prompt
+    # Then traced from that pencil drawing, larger, beside Aria's sheet. Ted has
+    # no face to lose.
+    assert "pencil illustration" in calls[0]["prompt"]
+    assert "This is a tracing" in calls[1]["prompt"]
+    assert calls[1]["reference_images"] == (_picture(201), SHEETS[0])
+    assert calls[1]["size"] == "1536x2304"
 
 
 def test_googles_four_pictures_go_round_everybody_first(monkeypatch, calls) -> None:
@@ -409,3 +425,84 @@ def test_the_age_question_goes_away_for_a_drawing_nobody_colours() -> None:
     assert not at.exception
     assert not [c for c in at.segmented_control if c.key == "home_age_profile"]
     assert load_settings()["quick_style"] == PENCIL_STYLE
+
+
+def test_a_pair_is_traced_twice_from_one_pencil_drawing(calls) -> None:
+    save_settings({**load_settings(), "quick_pair_grown_up": True})
+
+    at = _draw_scene([_saved_aria(sheets=SHEETS)])
+
+    assert not at.exception
+    assert ["This is a tracing" in call["prompt"] for call in calls] == [
+        False,
+        True,
+        True,
+    ]
+    assert calls[1]["reference_images"] == calls[2]["reference_images"]
+    assert "an adult who colours to unwind" in calls[2]["prompt"]
+
+
+def test_an_outline_badge_is_traced_too(calls) -> None:
+    at = _draw_scene([_saved_aria(sheets=SHEETS)])
+
+    _press(at, key="draw_for_badge")
+
+    assert len(calls) == 4
+    assert calls[3]["reference_images"] == (_picture(203), SHEETS[0])
+    assert calls[3]["size"] == "1536x1536"
+
+
+def _all_words(at: AppTest) -> str:
+    return " ".join(
+        str(block.value)
+        for kind in ("markdown", "caption", "info", "warning", "success")
+        for block in at.get(kind)
+    )
+
+
+def test_sunglasses_are_named_and_the_photo_left_out(monkeypatch) -> None:
+    monkeypatch.setattr(
+        appearance, "whats_in_the_way", lambda *a, **k: [InTheWay("mostly", "sunglasses")]
+    )
+    at = _upload(_open("characters"), "good.png")
+
+    words = _all_words(at)
+    assert "In the way: sunglasses." in words
+    assert "won't make a drawing" in words
+
+
+def test_a_check_that_failed_says_so(monkeypatch) -> None:
+    def fail(*args, **kwargs):
+        raise GeneratorError("Busy.", code="network")
+
+    monkeypatch.setattr(appearance, "whats_in_the_way", fail)
+    at = _upload(_open("characters"), "good.png")
+
+    assert not at.exception
+    assert "could not check for sunglasses" in _all_words(at)
+
+
+@pytest.mark.parametrize(
+    "seen, blame, other",
+    [
+        (InTheWay(), "The photos are good enough.", "weak point"),
+        (InTheWay("partly", "a hat"), "The photos are the weak point.", "good enough"),
+    ],
+)
+def test_it_says_whether_the_photos_or_the_drawing_is_at_fault(
+    monkeypatch, calls, seen, blame, other
+) -> None:
+    """Ollie: "how does the user know if the issue is with the photo or with the
+    model". Said when the sheets are looked over and under every picture after."""
+
+    save_settings({**load_settings(), "character_portrait_choices": 1})
+    monkeypatch.setattr(appearance, "whats_in_the_way", lambda *a, **k: [seen])
+
+    at = _add_aria(_open("characters"), "good.png")
+    assert blame in _all_words(at) and other not in _all_words(at)
+    _press(at, key="pick_portrait_0")
+
+    (aria,) = list_characters()
+    result = _draw_scene([aria.id])
+    assert not result.exception
+    assert blame in _all_words(result) and other not in _all_words(result)

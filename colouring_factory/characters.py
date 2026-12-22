@@ -43,6 +43,10 @@ class Character:
     usually: str = ""
     never: str = ""
     other: str = ""
+    # Whether their photos were good enough when they were last drawn: "good",
+    # "weak", or empty for anybody never checked. With what would help, if weak.
+    photos: str = ""
+    photo_advice: str = ""
 
 
 DETAIL_FIELDS = ("age", "height", "usually", "never", "other")
@@ -331,6 +335,20 @@ def update_character(
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def note_photo_check(character_id: str, *, good: bool, advice: str = "") -> None:
+    """Remember whether somebody's photos are good enough, so that a poor
+    likeness later can be put down to the photos or to the drawing."""
+
+    path = _folder_for(character_id) / "character.json"
+    try:
+        payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise FileNotFoundError(f"Character {character_id} was not found.") from exc
+    payload["photos"] = "good" if good else "weak"
+    payload["photo_advice"] = "" if good else advice
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
 def update_character_portrait(
     character_id: str,
     portrait: bytes,
@@ -383,6 +401,8 @@ def _read(folder: Path) -> Character | None:
         # blank default is the ordinary case, not a corrupt record.
         appearance=str(payload.get("appearance", "")),
         **{field: str(payload.get(field, "")) for field in DETAIL_FIELDS},
+        photos=str(payload.get("photos", "")),
+        photo_advice=str(payload.get("photo_advice", "")),
     )
 
 

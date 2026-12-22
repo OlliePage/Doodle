@@ -12,11 +12,12 @@ parted: clear faces scored 0.50 to 0.82 for sharpness and blurred ones 0.04 to
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image
 
+from .appearance import InTheWay
 from .faces import Face, find_faces
 from .photos import head_close_up, upright_rgb
 
@@ -68,6 +69,9 @@ class SetCheck:
     ready: bool
     headline: str
     advice: str = ""
+    # Good enough that a poor likeness is the drawing's fault, not theirs. This
+    # is what tells somebody whether to draw again or find a better photo.
+    strong: bool = False
 
 
 def _measure(image: Image.Image, face: Face) -> tuple[float, float]:
@@ -159,6 +163,36 @@ def check_photo(
     return PhotoCheck(verdict, tuple(fatal or minor), face, in_order)
 
 
+def with_a_look(check: PhotoCheck, seen: InTheWay) -> PhotoCheck:
+    """The measured verdict, corrected by what a look at the face found.
+
+    A man in dark sunglasses measures as a sharp, close, well-lit face.
+    """
+
+    if seen.somebody_else:
+        return replace(
+            check,
+            verdict=NO_HELP,
+            notes=(
+                "This looks like somebody else than the other photos. Pick the "
+                "right person, or leave it out.",
+            ),
+        )
+    if seen.hidden not in ("partly", "mostly"):
+        return check
+    note = (
+        f"In the way: {seen.by or 'something across their face'}. Use one with "
+        "nothing over their face."
+    )
+    if seen.hidden == "mostly":
+        return replace(check, verdict=NO_HELP, notes=(note,))
+    return replace(
+        check,
+        verdict=NO_HELP if check.verdict == NO_HELP else USABLE,
+        notes=(note, *check.notes),
+    )
+
+
 def read_photo(
     photo: bytes, *, which: int | None = None
 ) -> tuple[PhotoCheck | None, bytes | None]:
@@ -201,25 +235,27 @@ def check_set(checks: Sequence[PhotoCheck]) -> SetCheck:
             "Doodle can't see their face from the front yet.",
             "Add one photo where they look towards the camera.",
         )
-    turned = any(check.angle != "front" for check in helping)
+    if not any(check.verdict == GREAT for check in fronts):
+        return SetCheck(
+            True,
+            "This will do." if len(helping) == 1 else "These will do.",
+            "A clear, close photo from the front, with nothing in the way, would "
+            "help most.",
+        )
     if len(helping) == 1:
         return SetCheck(
             True,
             "This is enough to start.",
             "One or two more, from another angle or with another expression, "
             "bring the drawing closer to them.",
-        )
-    if not any(check.verdict == GREAT for check in fronts):
-        return SetCheck(
-            True,
-            "These will do.",
-            "One closer, sharper photo from the front would help most.",
+            strong=True,
         )
     return SetCheck(
         True,
         "These will make a good likeness.",
         ""
-        if turned
+        if any(check.angle != "front" for check in helping)
         else "A photo with their head turned to the side would help next: "
         "until then Doodle works out their profile for itself.",
+        strong=True,
     )

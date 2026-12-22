@@ -9,15 +9,20 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime
 from io import BytesIO
+from typing import NamedTuple
 from urllib.parse import parse_qs
 
 import streamlit as st
 from PIL import Image, ImageOps
 
-from colouring_factory.appearance import describe_appearance, locate_faces
+from colouring_factory.appearance import (
+    describe_appearance,
+    locate_faces,
+    whats_in_the_way,
+)
 from colouring_factory.badge_preview import render_badge_preview
 from colouring_factory.browser_drop import (
     DROP_EXTENSIONS,
@@ -42,6 +47,7 @@ from colouring_factory.characters import (
     load_character_photos,
     load_character_portrait,
     load_character_sheets,
+    note_photo_check,
     resolve_cast,
     save_character,
     toggle_chosen,
@@ -78,7 +84,9 @@ from colouring_factory.wordsearch_clues import clue_pictures
 from colouring_factory.wordsearch_pdf import create_wordsearch_pdf, preview_png
 from colouring_factory.wordsearch_words import title_for_sheet, words_for_topic
 from colouring_factory.timings import (
-    AXIS_SECONDS,
+    BUCKET_COUNT,
+    BUCKET_SECONDS,
+    TRACED_BUCKET_SECONDS,
     bar_heights,
     histogram,
     load_timings,
@@ -86,6 +94,7 @@ from colouring_factory.timings import (
     record_timing,
     settings_key,
 )
+from colouring_factory.sheets import cut_heads
 from colouring_factory.version import build_label
 from colouring_factory.faces import can_find_faces
 from colouring_factory.photo_check import (
@@ -93,9 +102,11 @@ from colouring_factory.photo_check import (
     NO_HELP,
     USABLE,
     PhotoCheck,
+    SetCheck,
     best_first,
     check_set,
     read_photo,
+    with_a_look,
 )
 from colouring_factory.image_processing import (
     analyse_line_art,
@@ -132,6 +143,7 @@ from colouring_factory.preview import render_pdf_preview
 from colouring_factory.providers import (
     DEFAULT_PROVIDER,
     PROVIDERS,
+    ProviderSpec,
     get_provider,
     provider_id_from_label,
 )
@@ -146,6 +158,8 @@ from colouring_factory.prompts import (
     build_character_portrait_prompt,
     build_expression_sheet_prompt,
     build_paired_sheet_prompt,
+    build_traced_page_prompt,
+    build_traced_portrait_prompt,
     build_character_scene_prompt,
     build_colouring_prompt,
     build_colour_suggestion_prompt,
@@ -2688,7 +2702,7 @@ def _render_home_options() -> None:
                 list(QUICK_ALTERNATIVE_CHOICES),
                 default=options["alternatives"],
                 key="home_alternatives",
-                help="Each one is drawn separately, from its own reading of your idea, and costs one generation.",
+                help="Each one is drawn separately, from its own reading of your idea, and costs one generation, or two with a real person in it.",
             )
         age_profile = options["age_profile"]
         pair_grown_up = bool(settings.get("quick_pair_grown_up", False))
@@ -3233,7 +3247,65 @@ def _read_photos(
     return found
 
 
-def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...]]:
+def _look_over(
+    reads: list[tuple[PhotoCheck | None, bytes | None]],
+) -> list[tuple[PhotoCheck | None, bytes | None]]:
+    """The same checks, corrected by looking for what cannot be measured:
+    sunglasses, a hand across the face, face paint, the wrong person.
+
+    Ollie, 21 December 2026: "what if theres multiple people in the shot? what
+    if the subject is far away or with a huge distraction?"
+    """
+
+    places = [
+        index
+        for index, (check, close_up) in enumerate(reads)
+        if close_up and check and check.helps
+    ]
+    provider_id = _active_provider_id()
+    api_key, _source = _provider_key(provider_id)
+    if not places or not api_key or not get_provider(provider_id).text_model:
+        return reads
+    close_ups = [reads[index][1] for index in places]
+    digest = hashlib.sha256(
+        b"".join(hashlib.sha256(close_up).digest() for close_up in close_ups)
+    ).hexdigest()
+    looks = st.session_state.setdefault("photo_looks", {})
+    if digest not in looks:
+        try:
+            with st.spinner("Checking nothing is in the way…"):
+                looks[digest] = whats_in_the_way(
+                    close_ups, provider_id=provider_id, api_key=api_key
+                )
+        except (GeneratorError, ValueError) as exc:
+            looks[digest] = str(exc)
+    found = looks[digest]
+    if isinstance(found, str):
+        # Never let a check that did not happen pass for one that found nothing.
+        st.caption(
+            f"Doodle could not check for sunglasses, hands or anything else in the "
+            f"way ({found}), so look for those yourself."
+        )
+        return reads
+    checked = list(reads)
+    for index, seen in zip(places, found):
+        check, close_up = reads[index]
+        checked[index] = (with_a_look(check, seen), close_up)
+    return checked
+
+
+def _keep_the_best(
+    reads: list[tuple[PhotoCheck | None, bytes | None]],
+) -> list[int]:
+    """Which photos to draw from, best first. With nothing good to go on, a
+    poor face still beats no face at all."""
+
+    return best_first([check for check, _close_up in reads]) or [
+        index for index, (_check, close_up) in enumerate(reads) if close_up
+    ]
+
+
+def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...], SetCheck]:
     """Say which photos will help draw somebody, and why the others will not.
 
     Ollie, 21 December 2026: "there needs to be a better way of knowing whether
@@ -3241,7 +3313,8 @@ def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...]]:
     is the close-up the drawing is made from, so a wrong face, a hat over the
     eyes or somebody else's child is plain before anything is paid for.
 
-    Returns the photos worth keeping, best first, and their close-ups.
+    Returns the photos worth keeping, best first, their close-ups, and the
+    answer for the set.
     """
 
     photos = [upload.getvalue() for upload in uploads]
@@ -3249,7 +3322,9 @@ def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...]]:
         f"{key}_who_{hashlib.sha256(photo).hexdigest()[:12]}" for photo in photos
     ]
     picked = [st.session_state.get(pick_key) for pick_key in pick_keys]
-    reads = _read_photos(photos, [place - 1 if place else None for place in picked])
+    reads = _look_over(
+        _read_photos(photos, [place - 1 if place else None for place in picked])
+    )
 
     for start in range(0, len(reads), _PHOTOS_PER_ROW):
         row = range(start, min(start + _PHOTOS_PER_ROW, len(reads)))
@@ -3288,19 +3363,21 @@ def _photo_check(uploads, *, key: str) -> tuple[list, tuple[bytes, ...]]:
     else:
         st.warning(message, icon=":material/add_a_photo:")
 
-    # With nothing good to go on, a poor face still beats no face at all: the
-    # warning above has said what to expect.
-    kept = best_first(checks) or [
-        index for index, (_check, close_up) in enumerate(reads) if close_up
-    ]
+    kept = _keep_the_best(reads)
     if 0 < len(kept) < len(reads):
         st.caption("The ones that won't help are left out of the drawing.")
     if not kept:
-        return list(uploads), ()
-    return [uploads[index] for index in kept], tuple(reads[index][1] for index in kept)
+        return list(uploads), (), verdict
+    return (
+        [uploads[index] for index in kept],
+        tuple(reads[index][1] for index in kept),
+        verdict,
+    )
 
 
-def _choose_photos(uploads, *, key: str, kind: str) -> tuple[list, tuple[bytes, ...]]:
+def _choose_photos(
+    uploads, *, key: str, kind: str
+) -> tuple[list, tuple[bytes, ...], SetCheck | None]:
     """Show the photos chosen for one character and what each one offers.
 
     Only a person's face can be judged this way, and only where the computer
@@ -3311,10 +3388,12 @@ def _choose_photos(uploads, *, key: str, kind: str) -> tuple[list, tuple[bytes, 
     if kind == "person" and can_find_faces() and 0 < len(uploads) <= MAX_PHOTOS:
         return _photo_check(uploads, key=key)
     _show_photo_set(uploads)
-    return list(uploads), _face_close_ups_picker(uploads, key=key)
+    return list(uploads), _face_close_ups_picker(uploads, key=key), None
 
 
-def _likeness_on_file(character) -> tuple[tuple[bytes, ...], tuple[bytes, ...]]:
+def _likeness_on_file(
+    character,
+) -> tuple[tuple[bytes, ...], tuple[bytes, ...], SetCheck | None]:
     """A saved character's photos and close-ups, cut again if they are bad.
 
     Close-ups saved before 21 December 2026 were cut where a text model
@@ -3324,10 +3403,9 @@ def _likeness_on_file(character) -> tuple[tuple[bytes, ...], tuple[bytes, ...]]:
     photos = load_character_photos(character.id)
     faces = load_character_faces(character.id)
     if character.kind != "person" or not can_find_faces():
-        return photos, faces
+        return photos, faces, None
 
-    def shows_a_face(close_up: bytes) -> bool:
-        check, _cut = _read_one_photo(close_up, None)
+    def shows_a_face(check: PhotoCheck | None) -> bool:
         return (
             check is not None
             and check.helps
@@ -3335,13 +3413,35 @@ def _likeness_on_file(character) -> tuple[tuple[bytes, ...], tuple[bytes, ...]]:
             and check.face.bottom - check.face.top > 0.3
         )
 
-    if faces and all(shows_a_face(close_up) for close_up in faces):
-        return photos, faces
-    reads = _read_photos(list(photos), [None] * len(photos))
-    kept = best_first([check for check, _close_up in reads]) or [
-        index for index, (_check, close_up) in enumerate(reads) if close_up
-    ]
-    return photos, tuple(reads[index][1] for index in kept) or faces
+    # Read as they are: these are close-ups already, cut from the right person.
+    reads = [(_read_one_photo(face, None)[0], face) for face in faces]
+    if not reads or not all(shows_a_face(check) for check, _face in reads):
+        reads = _read_photos(list(photos), [None] * len(photos))
+    reads = _look_over(reads)
+    kept = _keep_the_best(reads)
+    return (
+        photos,
+        tuple(reads[index][1] for index in kept) or faces,
+        check_set([check for check, _close_up in reads]),
+    )
+
+
+def _photos_or_drawing(name: str, *, good: bool, advice: str) -> str:
+    """What to do about a drawing that does not look like somebody.
+
+    Ollie, 21 December 2026: "how does the user know if the issue is with the
+    photo or with the model".
+    """
+
+    if good:
+        return (
+            f"**The photos are good enough.** If this isn't {name}, the drawing is "
+            "at fault, so say what is wrong or draw it again."
+        )
+    return (
+        f"**The photos are the weak point.** {advice} Drawing {name} again from the "
+        "same photos won't get much closer."
+    )
 
 
 _CLOSE_UP_ROOM = {"Tighter": 0.75, "As found": 1.0, "Looser": 1.4}
@@ -3535,10 +3635,9 @@ def _draw_character_portraits(
     *,
     count: int = 1,
     faces: tuple[bytes, ...] = (),
-    sheet: bytes | None = None,
 ) -> list[tuple[str, GeneratedArtwork]]:
-    """Draw a character's faithful portrait from their photographs, or from
-    their character sheet and close-ups once they have one,
+    """Draw a character's faithful portrait from their photographs, for anybody
+    who has no character sheets,
     `count` times at once so a choice of three takes as long as one, each
     with a different expression (Ollie, 2 December 2026), labelled.
 
@@ -3553,13 +3652,9 @@ def _draw_character_portraits(
     spec = get_provider(provider_id)
     api_key, _source = _provider_key(provider_id)
     settings = load_settings()
-    if sheet is not None:
-        photos = ()
-        faces = tuple(faces)[: spec.max_reference_images - 1]
-    else:
-        faces, photos = _portrait_references(
-            tuple(photos), tuple(faces), spec.max_reference_images
-        )
+    faces, photos = _portrait_references(
+        tuple(photos), tuple(faces), spec.max_reference_images
+    )
 
     def request(expression: str) -> dict:
         return dict(
@@ -3573,9 +3668,8 @@ def _draw_character_portraits(
                 photo_count=len(photos),
                 close_ups=len(faces),
                 expression=expression,
-                from_sheet=sheet is not None,
             ),
-            reference_images=((sheet,) if sheet is not None else ()) + faces + photos,
+            reference_images=faces + photos,
             model=_model_for(provider_id, spec, settings),
             size=spec.square_size,
             # A portrait is drawn once and copied into every picture after
@@ -3590,10 +3684,21 @@ def _draw_character_portraits(
         PORTRAIT_EXPRESSIONS[index % len(PORTRAIT_EXPRESSIONS)]
         for index in range(count)
     ]
-    with ThreadPoolExecutor(max_workers=count) as pool:
+    return _drawn_together(
+        [(label, request(sentence)) for label, sentence in expressions]
+    )
+
+
+def _drawn_together(
+    requests: list[tuple[str, dict]],
+) -> list[tuple[str, GeneratedArtwork]]:
+    """Several drawings at once, labelled. Whatever succeeds is returned, and
+    only when every one fails is the first failure raised."""
+
+    with ThreadPoolExecutor(max_workers=len(requests)) as pool:
         futures = [
-            (label, pool.submit(refine_with_provider, **request(sentence)))
-            for label, sentence in expressions
+            (label, pool.submit(refine_with_provider, **request))
+            for label, request in requests
         ]
     drawn: list[tuple[str, GeneratedArtwork]] = []
     failures: list[GeneratorError] = []
@@ -3607,14 +3712,66 @@ def _draw_character_portraits(
     return drawn
 
 
+# Where each head sits on the expression sheet, in the order a portrait of it
+# is offered: the cheerful ones first, the rest when somebody asks for more.
+_SHEET_HEADS = (
+    (0, "Smiling"),
+    (1, "Laughing"),
+    (5, "Cheeky"),
+    (2, "Amazed"),
+    (3, "Concentrating"),
+    (4, "Worried"),
+)
+
+
+def _trace_portraits(
+    pending: dict, *, count: int
+) -> list[tuple[str, GeneratedArtwork]]:
+    """Outline portraits traced from the heads on somebody's sheets.
+
+    Traced, not drawn again: asked for a fresh outline portrait, the model
+    invents a rounder, more ordinary child (Ollie, 21 December 2026).
+    """
+
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    sheets = pending["sheets"]
+    if len(sheets) > 1:
+        heads = cut_heads(sheets[1], across=3, down=2)
+        # Asked again, move on to expressions not offered yet.
+        offered = set(pending.get("labels") or ())
+        ordered = sorted(_SHEET_HEADS, key=lambda head: head[1] in offered)
+        chosen = [(label, heads[place]) for place, label in ordered[:count]]
+    else:
+        chosen = [("", cut_heads(sheets[0], across=4)[0])]
+    return _drawn_together(
+        [
+            (
+                label,
+                dict(
+                    provider_id=provider_id,
+                    api_key=api_key,
+                    prompt=build_traced_portrait_prompt(pending["name"]),
+                    reference_images=(head,),
+                    model=_model_for(provider_id, spec, load_settings()),
+                    size=spec.square_size,
+                    quality=PORTRAIT_QUALITY,
+                ),
+            )
+            for label, head in chosen
+        ]
+    )
+
+
 def _draw_character_sheets(
     pending: dict, *, correction: str = ""
-) -> tuple[tuple[bytes, ...], list[tuple[str, GeneratedArtwork]]]:
-    """A person's character sheets, and portraits drawn from them.
+) -> tuple[dict, list[tuple[str, GeneratedArtwork]]]:
+    """A person's character sheets, and portraits traced from them.
 
-    Their head from four sides comes first, because everything else is drawn
-    from it: the expressions and the portraits, which then go together. A
-    correction goes with the last attempt, so what was right about it stays.
+    Their head from four sides comes first, because the expressions are drawn
+    from it, and the portraits from those. A correction goes with the last
+    attempt, so what was right about it stays.
     """
 
     provider_id = _active_provider_id()
@@ -3630,7 +3787,7 @@ def _draw_character_sheets(
     )
     last = tuple(pending.get("sheets", ()))[:1] if correction.strip() else ()
     seen = close_ups[: spec.max_reference_images - len(last)]
-    with st.spinner(f"Drawing {name} from four sides…", show_time=True):
+    with st.spinner(f"1 of 3: drawing {name} from four sides…", show_time=True):
         angles = refine_with_provider(
             prompt=build_angle_sheet_prompt(
                 name, pending["brief"], close_ups=len(seen), correction=correction
@@ -3640,37 +3797,31 @@ def _draw_character_sheets(
         ).image_bytes
 
     seen = close_ups[: spec.max_reference_images - 1]
-    with st.spinner(f"Drawing {name}'s expressions and portraits…", show_time=True):
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            expressions = pool.submit(
-                refine_with_provider,
-                prompt=build_expression_sheet_prompt(name, close_ups=len(seen)),
-                reference_images=(angles, *seen),
-                **shared,
+    with st.spinner(f"2 of 3: drawing {name}'s expressions…", show_time=True):
+        try:
+            sheets = (
+                angles,
+                refine_with_provider(
+                    prompt=build_expression_sheet_prompt(name, close_ups=len(seen)),
+                    reference_images=(angles, *seen),
+                    **shared,
+                ).image_bytes,
             )
-            artworks = _draw_character_portraits(
-                (),
-                name,
-                pending["kind"],
-                pending["brief"],
-                count=_portrait_choice_count(),
-                faces=close_ups,
-                sheet=angles,
-            )
-            try:
-                sheets = (angles, expressions.result().image_bytes)
-            except GeneratorError:
-                # Scenes manage without it. The likeness is in the angles.
-                sheets = (angles,)
-    return sheets, artworks
+        except GeneratorError:
+            # Scenes manage without it. The likeness is in the angles.
+            sheets = (angles,)
+
+    pending = {**pending, "sheets": sheets, "labels": []}
+    with st.spinner(f"3 of 3: tracing {name}'s portraits…", show_time=True):
+        artworks = _trace_portraits(pending, count=_portrait_choice_count())
+    return pending, artworks
 
 
 def _draw_and_offer(pending: dict, *, spinner: str) -> None:
     """Draw somebody the best way their photos allow, and offer the result."""
 
     if pending["kind"] == "person" and pending["faces"] and can_find_faces():
-        sheets, artworks = _draw_character_sheets(pending)
-        pending = {**pending, "sheets": sheets}
+        pending, artworks = _draw_character_sheets(pending)
     else:
         with st.spinner(spinner):
             artworks = _draw_character_portraits(
@@ -3691,7 +3842,7 @@ def _redraw_character(character) -> None:
         return
     try:
         with _mark_in_flight(busy_key):
-            photos, faces = _likeness_on_file(character)
+            photos, faces, verdict = _likeness_on_file(character)
             _draw_and_offer(
                 {
                     "target": character.id,
@@ -3701,6 +3852,7 @@ def _redraw_character(character) -> None:
                     "appearance": character.appearance,
                     "photos": photos,
                     "faces": faces,
+                    "verdict": verdict,
                 },
                 spinner=f"Redrawing {character.name}…",
             )
@@ -3730,8 +3882,13 @@ def _sheet_previews(character_id: str) -> tuple[bytes, ...]:
     return _cached_sheet_previews(character_id, character_portrait_mtime(character_id))
 
 
+def _remember_photos(character_id: str, verdict: SetCheck | None) -> None:
+    if verdict is not None:
+        note_photo_check(character_id, good=verdict.strong, advice=verdict.advice)
+
+
 def _save_new_character(pending: dict, portrait: bytes) -> None:
-    save_character(
+    character_id = save_character(
         photo=pending["photos"][0],
         extra_photos=pending["photos"][1:],
         portrait=portrait,
@@ -3743,6 +3900,7 @@ def _save_new_character(pending: dict, portrait: bytes) -> None:
         sheets=pending.get("sheets", ()),
         **pending["details"],
     )
+    _remember_photos(character_id, pending.get("verdict"))
     # Adding someone to the cast is its own action, not a doodle in
     # disguise: stay here, naming who was added, rather than jump to a
     # screen headed "Your Doodle is ready" for a picture with no scene.
@@ -3766,6 +3924,7 @@ def _use_portrait(pending: dict, portrait: bytes) -> None:
             sheets=sheets,
             faces=pending["faces"] if sheets else (),
         )
+        _remember_photos(pending["target"], pending.get("verdict"))
         # A repair to the cast, like "Save changes" beside it, not a doodle:
         # stay here, naming who was redrawn.
         st.session_state.character_notice = (
@@ -3814,6 +3973,13 @@ def _render_sheet_review(pending: dict) -> None:
     angles_col.image(sheets[0], width="stretch", caption="From four sides")
     if len(sheets) > 1:
         st.image(sheets[1], width="stretch", caption="Six expressions")
+    verdict = pending.get("verdict")
+    if verdict is not None:
+        message = _photos_or_drawing(name, good=verdict.strong, advice=verdict.advice)
+        if verdict.strong:
+            st.info(message, icon=":material/photo_camera:")
+        else:
+            st.warning(message, icon=":material/add_a_photo:")
     with st.form("correct_sheets"):
         correction = st.text_input(
             "Anything not quite them?",
@@ -3835,9 +4001,7 @@ def _render_sheet_review(pending: dict) -> None:
         except GeneratorError as exc:
             _show_guidance(exc.code, detail=str(exc))
         else:
-            st.session_state.portrait_choices = _choices(
-                {**pending, "sheets": redrawn}, artworks
-            )
+            st.session_state.portrait_choices = _choices(redrawn, artworks)
             st.rerun()
 
 
@@ -3897,15 +4061,18 @@ def _render_portrait_choices() -> bool:
             try:
                 with _mark_in_flight("busy_more_portraits"):
                     with st.spinner(f"Drawing {pending['name']} again…"):
-                        artworks = _draw_character_portraits(
-                            pending["photos"],
-                            pending["name"],
-                            pending["kind"],
-                            pending["brief"],
-                            pending["appearance"],
-                            count=len(candidates),
-                            faces=pending.get("faces", ()),
-                            sheet=next(iter(pending.get("sheets", ())), None),
+                        artworks = (
+                            _trace_portraits(pending, count=len(candidates))
+                            if pending.get("sheets")
+                            else _draw_character_portraits(
+                                pending["photos"],
+                                pending["name"],
+                                pending["kind"],
+                                pending["brief"],
+                                pending["appearance"],
+                                count=len(candidates),
+                                faces=pending.get("faces", ()),
+                            )
                         )
             except GeneratorError as exc:
                 _show_guidance(exc.code, detail=str(exc))
@@ -4055,6 +4222,11 @@ def _render_characters_screen() -> None:
                         )
                     st.markdown(f"**{character.name}**")
 
+                    if character.photos == "weak":
+                        st.caption(
+                            ":orange[Their photos are the weak point.] "
+                            + character.photo_advice
+                        )
                     sheets = _sheet_previews(character.id)
                     if (
                         character.kind == "person"
@@ -4316,7 +4488,7 @@ def _render_characters_screen() -> None:
                                 )
                                 or []
                             )
-                            new_uploads, new_faces = _choose_photos(
+                            new_uploads, new_faces, new_verdict = _choose_photos(
                                 new_uploads,
                                 key=f"close_up_{character.id}",
                                 kind=character.kind,
@@ -4340,6 +4512,7 @@ def _render_characters_screen() -> None:
                                     update_character_photos(
                                         character.id, prepared, faces=new_faces
                                     )
+                                    _remember_photos(character.id, new_verdict)
                                     st.session_state[photos_open_key] = False
                                     st.session_state.character_notice = (
                                         f"{character.name}'s photos are "
@@ -4409,7 +4582,9 @@ def _render_characters_screen() -> None:
             or []
         )
     chosen_uploads = uploads
-    uploads, faces = _choose_photos(uploads, key="character_close_up", kind=kind)
+    uploads, faces, verdict = _choose_photos(
+        uploads, key="character_close_up", kind=kind
+    )
 
     checked = kind == "person" and can_find_faces() and bool(faces)
     if uploads and api_key and spec.text_model:
@@ -4530,6 +4705,7 @@ def _render_characters_screen() -> None:
             "brief": compose_brief(typed_name, marks, **details),
             "photos": photos,
             "faces": faces,
+            "verdict": verdict,
             "duplicate": is_duplicate_name,
         }
         try:
@@ -4539,6 +4715,36 @@ def _render_characters_screen() -> None:
             # Nothing is saved on a decline: a character with no portrait must
             # never reach the store.
             _show_guidance(exc.code, detail=str(exc))
+
+
+def _render_likeness_help() -> None:
+    """Under a picture of real people: if one of them looks wrong, is it the
+    photos or the drawing?"""
+
+    drawn = {character_id for character_id, *_ in _recorded_cast()}
+    people = [
+        character
+        for character in _characters()
+        if character.id in drawn and character.kind == "person"
+    ]
+    if not people or not can_find_faces():
+        return
+    with st.expander("Doesn't look like them?"):
+        for character in people:
+            if not load_character_sheets(character.id):
+                st.markdown(
+                    f"**{character.name} has no character sheets yet.** Draw them on "
+                    "the characters screen first: until then the likeness can only "
+                    "be rough."
+                )
+            elif character.photos:
+                st.markdown(
+                    _photos_or_drawing(
+                        character.name,
+                        good=character.photos == "good",
+                        advice=character.photo_advice,
+                    )
+                )
 
 
 def _render_refine_controls(*, key_prefix: str) -> None:
@@ -4642,7 +4848,11 @@ def _render_refine_controls(*, key_prefix: str) -> None:
                     reference_images=likenesses.pictures,
                     prompt=prompt,
                     model=model,
-                    size=spec.portrait_size,
+                    size=(
+                        _traced_size(spec)
+                        if likenesses.people
+                        else spec.portrait_size
+                    ),
                     quality=(
                         CAST_SCENE_QUALITY
                         if cast or _is_shaded(st.session_state.current_metadata)
@@ -4979,8 +5189,7 @@ def _resolve_cast(character_ids) -> list[tuple[str, str, str, str, str]]:
 _MAX_SCENE_CLOSE_UPS = 3
 
 
-@dataclass(frozen=True)
-class _Likenesses:
+class _Likenesses(NamedTuple):
     """The pictures that show who is in a scene, in the order the drawing
     instructions introduce them."""
 
@@ -4991,6 +5200,8 @@ class _Likenesses:
     # How many of each belong to each character. No sheets means a portrait.
     sheet_counts: tuple[int, ...]
     close_up_counts: tuple[int, ...]
+    # The people drawn from sheets, each with their head from four sides.
+    people: tuple[tuple[str, bytes], ...]
 
     @property
     def pictures(self) -> tuple[bytes, ...]:
@@ -5046,6 +5257,49 @@ def _cast_likenesses(cast, *, limit: int) -> _Likenesses:
             for own, drawn_from_sheet in zip(leads, has_sheet)
         ),
         close_up_counts=tuple(counts),
+        people=tuple(
+            (name, own[0])
+            for (_, name, *_rest), own, drawn_from_sheet in zip(cast, leads, has_sheet)
+            if drawn_from_sheet
+        ),
+    )
+
+
+def _traced_size(spec: ProviderSpec, *, square: bool = False) -> str:
+    if square:
+        return spec.traced_square_size or spec.square_size
+    return spec.traced_portrait_size or spec.portrait_size
+
+
+def _trace_page(
+    draft: bytes,
+    people: tuple[tuple[str, bytes], ...],
+    *,
+    level: str,
+    style: str,
+    model: str,
+    quality: str,
+    target: str = "A4 page",
+) -> GeneratedArtwork:
+    """A pencil drawing of real people, traced into a page to colour."""
+
+    provider_id = _active_provider_id()
+    spec = get_provider(provider_id)
+    api_key, _source = _provider_key(provider_id)
+    people = people[: max(spec.max_reference_images - 1, 0)]
+    return refine_with_provider(
+        provider_id=provider_id,
+        api_key=api_key,
+        prompt=build_traced_page_prompt(
+            [name for name, _sheet in people],
+            age_profile=level,
+            style_name=style,
+            target=target,
+        ),
+        reference_images=(draft, *(sheet for _name, sheet in people)),
+        model=model,
+        size=_traced_size(spec, square=target == "Round badge"),
+        quality=quality,
     )
 
 
@@ -5149,6 +5403,8 @@ def _clear_generation_plan() -> None:
     st.session_state.generation_seconds = []
     st.session_state.generation_uses_references = False
     st.session_state.generation_references = ()
+    st.session_state.generation_people = ()
+    st.session_state.generation_draft = None
     st.session_state.generation_chosen_ids = []
     st.session_state.generation_pairing = False
     st.session_state.generation_random_seed_base = 0
@@ -5244,6 +5500,7 @@ def _build_generation_plan(idea: str) -> None:
         st.session_state.generation_seconds = []
         st.session_state.generation_uses_references = True
         st.session_state.generation_references = (dropped,)
+        st.session_state.generation_people = ()
         st.session_state.generation_chosen_ids = []
         st.session_state.generation_pairing = False
         st.session_state.generation_random_seed_base = 0
@@ -5327,8 +5584,12 @@ def _build_generation_plan(idea: str) -> None:
             )
             for level, brief, face in zip(levels, briefs, faces)
         ]
+        # A page to colour with a real person in it is drawn in pencil and then
+        # traced. A pencil picture is finished as it is.
+        people = () if STYLE_PRESETS[options["style"]].shaded else likenesses.people
     else:
         references = ()
+        people = ()
         faces = [""] * len(briefs)
         prompts = [
             build_colouring_prompt(
@@ -5371,6 +5632,8 @@ def _build_generation_plan(idea: str) -> None:
     st.session_state.generation_seconds = []
     st.session_state.generation_uses_references = bool(chosen or dropped)
     st.session_state.generation_references = references
+    st.session_state.generation_people = people
+    st.session_state.generation_draft = None
     st.session_state.generation_chosen_ids = [
         character_id for character_id, *_ in chosen
     ]
@@ -5432,7 +5695,36 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
             pair_source = drawn[0].image_bytes
 
     started = time.monotonic()
-    if pair_source is not None:
+    people = tuple(st.session_state.get("generation_people") or ())
+    if people:
+        # Both halves of a pair are traced from one pencil drawing, which is what
+        # makes them the same picture.
+        draft = (
+            st.session_state.get("generation_draft")
+            if job.get("pair_partner")
+            else None
+        )
+        if draft is None:
+            draft = refine_with_provider(
+                provider_id=provider_id,
+                api_key=api_key,
+                prompt=job["prompt"],
+                reference_images=st.session_state.generation_references,
+                model=model,
+                size=spec.portrait_size,
+                quality=quality,
+            ).image_bytes
+            if st.session_state.get("generation_pairing"):
+                st.session_state.generation_draft = draft
+        artwork = _trace_page(
+            draft,
+            people,
+            level=str(job["level"]),
+            style=str(job["style"]),
+            model=model,
+            quality=quality,
+        )
+    elif pair_source is not None:
         # The first sheet leads, so the ordinal words in any cast introduction
         # still line up behind it; the cast is trimmed to leave it room rather
         # than letting the provider refuse the whole request.
@@ -5447,19 +5739,8 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
             prompt=build_paired_sheet_prompt(
                 _current_generation_idea(),
                 [
-                    (
-                        name,
-                        kind,
-                        marks,
-                        # Somebody with sheets is drawn from them, not from
-                        # words written for colouring them in.
-                        ""
-                        if kind == "person" and load_character_sheets(character_id)
-                        else appearance,
-                    )
-                    for character_id, name, kind, marks, appearance in (
-                        _recorded_or_chosen_cast()
-                    )
+                    (name, kind, marks, appearance)
+                    for _, name, kind, marks, appearance in _recorded_or_chosen_cast()
                 ],
                 age_profile=str(job["level"]),
                 style_name=str(quick_drawing_options(settings)["style"]),
@@ -5512,6 +5793,7 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
             quality=quality,
             size=spec.portrait_size,
             with_references=bool(st.session_state.generation_uses_references),
+            traced=bool(people),
         ),
     )
     st.session_state.generation_seconds = [
@@ -5739,7 +6021,8 @@ def _render_badge_strip() -> None:
         st.image(preview, width="stretch")
         st.caption(
             "Your doodle fitted to a 58 mm badge. Doodle can draw it again "
-            "composed for the circle instead, which costs one generation."
+            "composed for the circle instead, which costs one generation, or two "
+            "with a real person in it."
         )
         if st.button(
             "Draw it for a badge",
@@ -5801,6 +6084,16 @@ def _render_badge_strip() -> None:
                                 size=spec.square_size,
                                 quality=quality,
                             )
+                            if likenesses.people and not STYLE_PRESETS[style].shaded:
+                                artwork = _trace_page(
+                                    artwork.image_bytes,
+                                    likenesses.people,
+                                    level=str(options["age_profile"]),
+                                    style=style,
+                                    model=model,
+                                    quality=quality,
+                                    target="Round badge",
+                                )
                         else:
                             artworks = generate_with_provider(
                                 provider_id=provider_id,
@@ -5973,8 +6266,8 @@ _WAITING_CHART_CSS = """
     border-radius:10px 10px 4px 4px;
     background:#fff;border:2.5px solid #e6e9ee;
     display:block;box-sizing:border-box;
-    animation:wait-fill-__I__ 5s ease-out forwards;
-    animation-delay:calc(var(--i) * 5s);
+    animation:wait-fill-__I__ __STEP__s ease-out forwards;
+    animation-delay:calc(var(--i) * __STEP__s);
   }
   @keyframes wait-fill-__I__{
     0%{background:#fff;border-color:#e6e9ee;transform:translateY(0)}
@@ -5993,7 +6286,7 @@ _WAITING_CHART_CSS = """
     position:absolute;top:0;left:0;width:calc((100% + 4px)/18);
     text-align:center;line-height:1;font-family:Georgia,serif;
     font-size:1.15rem;color:#f5a623;
-    animation:wait-spark-__I__ 90s steps(18,end) forwards;
+    animation:wait-spark-__I__ __AXIS__s steps(18,end) forwards;
   }
   @keyframes wait-spark-__I__{to{transform:translateX(1800%)}}
   .wait-hist__axis{display:flex;font-size:.72rem;color:#a9adb5;margin-top:-4px}
@@ -6092,6 +6385,7 @@ def _current_settings_key() -> str:
         quality=_quality_for_plan(settings),
         size=spec.portrait_size,
         with_references=bool(st.session_state.get("generation_uses_references")),
+        traced=bool(st.session_state.get("generation_people")),
     )
 
 
@@ -6111,19 +6405,28 @@ def _waiting_chart_html(job_index: int) -> str:
     coloured in and its "taking a while" note already showing.
     """
 
-    durations = recent_durations(load_timings())
-    counts = histogram(durations)
+    # Drawn in pencil and then traced, a page of a real person takes twice as
+    # long, so it is measured against its own kind on an axis twice the length.
+    traced = bool(st.session_state.get("generation_people"))
+    step = TRACED_BUCKET_SECONDS if traced else BUCKET_SECONDS
+    durations = recent_durations(load_timings(), traced=traced)
+    counts = histogram(durations, bucket_seconds=step)
     heights = bar_heights(counts, tallest_px=104, floor_px=10)
     # Drawn even with nothing recorded: an empty axis with the marker walking
     # along it says more about whether anything is happening than a sentence
     # explaining that Doodle cannot say.
-    slowest = max(durations) if durations else AXIS_SECONDS
+    slowest = max(durations) if durations else step * BUCKET_COUNT
 
     bars = "".join(
         f'<i style="--i:{index};height:{height}px"></i>'
         for index, height in enumerate(heights)
     )
-    if not durations:
+    if not durations and traced:
+        caption = (
+            "Doodle draws real people in pencil first, then traces that into your "
+            "page, so this takes about two minutes."
+        )
+    elif not durations:
         caption = "Nothing drawn yet, so this one puts the first mark on the chart."
     elif len(durations) == 1:
         caption = (
@@ -6131,17 +6434,28 @@ def _waiting_chart_html(job_index: int) -> str:
             "and where this one has got to."
         )
     else:
-        caption = f"Your last {len(durations)} drawings, and where this one has got to."
+        caption = (
+            f"Your last {len(durations)} drawings{' of real people' if traced else ''}, "
+            "and where this one has got to."
+        )
 
     css = _WAITING_CHART_CSS.replace("__I__", str(job_index))
     css = css.replace("__SLOWEST__", f"{slowest:.0f}")
+    css = css.replace("__STEP__", str(step)).replace(
+        "__AXIS__", str(step * BUCKET_COUNT)
+    )
+    halfway, end = (
+        ("a minute and a half", "three minutes")
+        if traced
+        else ("45 seconds", "a minute and a half")
+    )
     return (
         f"<style>{css}</style>"
         f'<div class="wait-hist" aria-hidden="true">'
         f'<div class="wait-hist__bars">{bars}</div>'
         f'<div class="wait-hist__rail"><div class="wait-hist__spark">\u2726</div></div>'
         f'<div class="wait-hist__axis"><span>straight away</span>'
-        f"<span>45 seconds</span><span>a minute and a half</span></div>"
+        f"<span>{halfway}</span><span>{end}</span></div>"
         f"</div>"
         f'<div class="wait-hist__cap">{html.escape(caption)}</div>'
         f'<div class="wait-note wait-note--slow">This one is taking longer than '
@@ -6556,6 +6870,7 @@ def _render_first_result() -> None:
     # scratch. Since alternatives started coming back genuinely different, that
     # no longer returned anything like what was on screen; it now changes the
     # picture itself.
+    _render_likeness_help()
     _render_refine_controls(key_prefix="result")
 
     # Below changing the picture, not above it. Changing what is on screen is

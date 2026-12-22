@@ -13,6 +13,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFilter
 
 from colouring_factory import photo_check
+from colouring_factory.appearance import InTheWay
 from colouring_factory.faces import Face
 from colouring_factory.photo_check import (
     GREAT,
@@ -23,6 +24,7 @@ from colouring_factory.photo_check import (
     check_photo,
     check_set,
     read_photo,
+    with_a_look,
 )
 from colouring_factory.photos import head_close_up
 
@@ -178,3 +180,29 @@ def test_a_close_up_at_the_edge_is_padded_and_keeps_the_face_central() -> None:
     assert close_up.size == (1024, 1024)
     assert close_up.getpixel((512, 560)) == (0, 0, 200)
     assert close_up.getpixel((20, 20)) == (255, 255, 255)
+
+
+def test_sunglasses_beat_a_perfect_measurement(monkeypatch) -> None:
+    """A man in dark glasses measured as Great on 21 December 2026."""
+
+    _planted(monkeypatch, FRONT)
+    measured = check_photo(_png(_picture()))
+
+    hidden = with_a_look(measured, InTheWay("mostly", "sunglasses"))
+    partly = with_a_look(measured, InTheWay("partly", "a sandwich"))
+    stranger = with_a_look(measured, InTheWay(somebody_else=True))
+
+    assert measured.verdict == GREAT
+    assert hidden.verdict == NO_HELP and "sunglasses" in hidden.notes[0]
+    assert partly.verdict == USABLE and "a sandwich" in partly.notes[0]
+    assert stranger.verdict == NO_HELP
+    assert with_a_look(measured, InTheWay()) == measured
+
+
+def test_only_a_great_front_view_clears_the_photos_of_blame() -> None:
+    great = PhotoCheck(GREAT, (), FRONT)
+    usable = PhotoCheck(USABLE, ("Their face is a little soft.",), FRONT)
+
+    assert check_set([great]).strong
+    assert check_set([usable, usable]).ready and not check_set([usable]).strong
+    assert not check_set([PhotoCheck(NO_HELP, ("No face found.",))]).strong

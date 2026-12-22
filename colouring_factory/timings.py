@@ -24,6 +24,11 @@ BUCKET_SECONDS = 5
 BUCKET_COUNT = 18
 AXIS_SECONDS = BUCKET_SECONDS * BUCKET_COUNT
 
+# A page of a real person is drawn in pencil and then traced: two drawings one
+# after the other, so its chart runs to twice as long.
+TRACED_BUCKET_SECONDS = 2 * BUCKET_SECONDS
+_TRACED = "/traced"
+
 # Roughly two years of daily use for one family, and a file small enough that
 # reading it while the screen is blocked costs nothing.
 MAX_RECORDS = 500
@@ -46,6 +51,7 @@ def settings_key(
     quality: str,
     size: str,
     with_references: bool,
+    traced: bool = False,
 ) -> str:
     """What makes two drawings comparable.
 
@@ -57,7 +63,8 @@ def settings_key(
     """
 
     references = "refs" if with_references else "words"
-    return f"{provider}/{model}/{quality}/{size}/{references}"
+    key = f"{provider}/{model}/{quality}/{size}/{references}"
+    return key + _TRACED if traced else key
 
 
 def load_timings() -> list[dict[str, Any]]:
@@ -116,9 +123,12 @@ def record_timing(*, seconds: float, settings_key: str) -> None:
 
 
 def recent_durations(
-    records: list[dict[str, Any]], limit: int = MAX_RECORDS
+    records: list[dict[str, Any]], limit: int = MAX_RECORDS, *, traced: bool = False
 ) -> list[float]:
-    """Every recorded duration, oldest first.
+    """Every recorded duration for pages drawn this way, oldest first.
+
+    Traced pages are the one split kept. They take two drawings, so pooled with
+    the rest they would promise a wait half as long as the real one.
 
     These were once split by the settings that produced them, on the grounds
     that a batch with photographs attached at high quality is a slower thing
@@ -130,7 +140,11 @@ def recent_durations(
     so splitting them later costs nothing but a decision.
     """
 
-    return [float(entry["seconds"]) for entry in records][-limit:]
+    return [
+        float(entry["seconds"])
+        for entry in records
+        if entry["key"].endswith(_TRACED) == traced
+    ][-limit:]
 
 
 def histogram(

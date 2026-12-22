@@ -42,6 +42,11 @@ class ProviderSpec:
     # imageToImage takes a single multipart field named "image", and a dict
     # cannot hold two keys of that name.
     max_reference_images: int = 0
+    # For a page traced from a pencil drawing. A face in a scene is a couple of
+    # hundred pixels tall, and at the ordinary size its fine lines run together.
+    # Empty where the ordinary size is already this large.
+    traced_portrait_size: str = ""
+    traced_square_size: str = ""
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
@@ -79,6 +84,9 @@ PROVIDERS: dict[str, ProviderSpec] = {
         supports_edit=True,
         # OpenAI documents sixteen input images for the GPT image models.
         max_reference_images=16,
+        # Every model above was asked for these on 21 December 2026 and drew them.
+        traced_portrait_size="1536x2304",
+        traced_square_size="1536x1536",
     ),
     "google": ProviderSpec(
         id="google",
