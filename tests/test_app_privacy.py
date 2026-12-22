@@ -147,15 +147,18 @@ def test_the_paragraph_discloses_a_dropped_picture_being_sent() -> None:
     ), "the paragraph does not say a dropped picture is re-sent per drawing"
 
 
-def test_the_paragraph_no_longer_claims_the_photograph_is_the_later_likeness() -> None:
-    """Commit 2a74542 made every scene draw from the portrait Doodle made, and
-    this paragraph went on saying the opposite until 2026-08-31. It is the
-    mechanical guard on a claim the code has to keep."""
+def test_the_paragraph_says_close_ups_go_with_every_later_picture() -> None:
+    """It said later pictures were matched to the portrait "rather than the
+    photograph". A person's face, cut from their photographs, now goes with
+    each one (cast_likenesses in interface/cast.py)."""
 
     text = _about_tab_text()
 
-    assert "likeness always comes from the photograph" not in text
-    assert "portrait" in text
+    assert "rather than the photograph" not in text
+    assert any(
+        "every later picture" in sentence.lower() and "close-ups" in sentence.lower()
+        for sentence in re.split(r"(?<=[.!?])\s+", text)
+    ), "no sentence says close-ups of the photographs are sent again"
 
 
 def test_the_paragraph_says_how_long_a_dropped_picture_is_held() -> None:

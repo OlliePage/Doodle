@@ -126,7 +126,7 @@ def _render_sidebar() -> _Drawing:
         width="stretch",
         key="studio_connect_provider",
     ):
-        open_connect_screen("studio", show=provider_id, replace=bool(api_key))
+        open_connect_screen("studio", replace=bool(api_key))
         st.rerun()
 
     model, quality = _render_model_and_quality(provider_id, spec)
@@ -196,6 +196,8 @@ def _render_generate(drawing: _Drawing) -> None:
         idea = st.text_area(
             "Picture idea",
             key="generation_idea",
+            # So that the idea is still here after a trip to connect a service.
+            persist_state="session",
             height=90,
             help="Describe the subject and action. Captions are added later by the layout engine.",
         )
@@ -228,8 +230,7 @@ def _render_generate(drawing: _Drawing) -> None:
         if not idea.strip():
             st.error("Describe what Doodle should draw.")
         elif not drawing.service.key:
-            st.session_state.generation_idea = idea.strip()
-            open_connect_screen("studio", show=drawing.service.id)
+            open_connect_screen("studio")
             st.rerun()
         # A queued replay of a click already being handled spends nothing.
         elif not drawing_already_in_flight("busy_studio_generate"):
@@ -248,7 +249,6 @@ def _render_generate(drawing: _Drawing) -> None:
                 if exc.code in _CONNECTION_CODES:
                     open_connect_screen(
                         "studio",
-                        show=drawing.service.id,
                         replace=exc.code in {"authentication", "permission"},
                         error=exc,
                     )
@@ -539,30 +539,24 @@ def _render_guide() -> None:
     )
     st.markdown(
         "**Privacy and files**\n\n"
-        "Doodle sends the written idea to the drawing service you have "
-        "connected. When you add a character, their name, the photograph, "
-        "and the two descriptions beside it — what makes them recognisable, "
-        "and how they really look — are all sent so it can draw a "
-        "caricature portrait; every later picture starring that character, "
-        "and every badge composed from one, sends that name and those "
-        "descriptions again together with the portrait Doodle drew, which "
-        "from then on is the likeness the drawing is matched to rather than "
-        "the photograph. A dropped connection can make the same request send "
-        "again before it succeeds, photograph included — ordinary here, and "
-        "nothing beyond that one request goes anywhere new. Both the "
-        "photograph and the portrait stay on this computer, in the local "
-        "data folder, along with your doodle history.\n\n"
-        "A picture you drag onto the page is sent too. It goes once so the "
-        "service can describe what is in it, and then again with each "
-        "drawing in the batch — four pictures means four sends — because "
-        "that picture is the likeness the drawing is made from. It stays "
-        "attached until you press New doodle, which is longer than it is "
-        "shown in the bar: pressing Draw this idea again on a finished "
-        "picture sends it once more. Once it becomes the doodle on screen it "
-        "is written to this computer automatically, the same as anything "
-        "else you draw.\n\n"
-        "Removing a character deletes their photograph from this computer, "
-        "which is the only copy Doodle has; it cannot recall anything a "
-        "drawing service has already been sent. What each service does with "
-        "what it receives is set out in its own terms, not here."
+        "Doodle sends your idea to the drawing service you have connected. "
+        "When you add a character, it sends their name, their photographs and "
+        "the descriptions beside them, of what makes them recognisable and how "
+        "they look, to check the photographs and to draw their portrait. "
+        "Every later picture or badge starring them sends the name and "
+        "descriptions again, with the drawings Doodle made of them and, for a "
+        "person, up to three close-ups of their face cut from the "
+        "photographs. After a dropped connection the same request may be sent "
+        "again, photographs included. The photographs, the drawings and your "
+        "doodle history are kept in the local data folder on this computer."
+        "\n\n"
+        "A picture you drag onto the page is sent too: first so the service can "
+        "describe what is in it, then again with each drawing, so four pictures "
+        "means four sends. It stays attached until you press New doodle, even "
+        "when it no longer shows in the bar, so pressing Draw this idea again "
+        "sends it once more. Once it becomes the doodle on screen it is kept on "
+        "this computer, like anything else you draw.\n\n"
+        "Removing a character deletes their photographs from this computer. It "
+        "cannot recall anything a drawing service has already been sent. What "
+        "each service does with what it receives is set out in its own terms."
     )

@@ -108,21 +108,19 @@ def model_line(provider_label: str, model: str) -> str:
 def open_connect_screen(
     back_to: str,
     *,
-    show: str = "",
     replace: bool = False,
     error: GeneratorError | None = None,
 ) -> None:
     """Ask for a key, and go `back_to` that screen once there is one.
 
-    `show` is the service to have picked on arrival, `replace` asks for a new
-    key even though there is one, and `error` is what went wrong with it.
+    `replace` asks for a new key even though there is one, and `error` is what
+    went wrong with it.
     """
 
     st.session_state.connect_return = back_to
     st.session_state.connect_replace = replace
     st.session_state.connection_error = error and provider_connection_message(error)
-    if show:
-        st.session_state.provider_choice = show
+    st.session_state.provider_choice = active_provider_id()
     st.session_state.screen = "connect"
 
 

@@ -20,11 +20,7 @@ def home_mode() -> str:
 
 
 def choose_home_mode() -> None:
-    chosen = st.session_state.get("home_mode")
-    # A segmented control returns None when its selection is cleared, which
-    # must not overwrite the saved mode with a null.
-    if chosen:
-        change_settings({"home_mode": chosen})
+    change_settings({"home_mode": st.session_state.home_mode})
 
 
 def word_search_favourites(settings: dict) -> list[dict]:

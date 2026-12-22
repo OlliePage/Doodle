@@ -31,10 +31,10 @@ def kind_picker(*, key: str, kind: str = "person") -> str:
         "What are they",
         list(_KIND_LABELS),
         default=label_for.get(kind, "A person"),
+        required=True,
         key=key,
     )
-    # Tapping the chosen one again clears it, which leaves a person.
-    return _KIND_LABELS.get(chosen or "A person", "person")
+    return _KIND_LABELS[chosen]
 
 
 def description_boxes(

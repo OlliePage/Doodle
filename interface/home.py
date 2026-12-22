@@ -68,6 +68,7 @@ def render_home() -> None:
             "What to make",
             [COLOURING_MODE, WORD_SEARCH_MODE],
             default=home_mode(),
+            required=True,
             key="home_mode",
             on_change=choose_home_mode,
             label_visibility="collapsed",
@@ -117,6 +118,8 @@ def _render_idea_bar() -> None:
         st.text_input(
             "Describe a picture to colour",
             key="home_prompt",
+            # So that Back brings the idea back too.
+            persist_state="session",
             placeholder=(
                 "A topic, or your own words: cat, dog, hen"
                 if word_search
