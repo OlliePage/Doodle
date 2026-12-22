@@ -27,7 +27,7 @@ from colouring_factory.characters import (
     load_character_photos,
     save_character,
 )
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.prompts import (
     CAST_FOREGROUND_RULE,

@@ -9,7 +9,7 @@ import streamlit as st
 from colouring_factory import appearance, faces, model_watch
 from colouring_factory.browser_drop import DROP_EXTENSIONS
 from colouring_factory.characters import DETAIL_FIELDS, Character, compose_brief
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from interface.character_fields import description_boxes, kind_picker
 from interface.photos import choose_photos, prepared_photos
 from interface.portraits import cost_of, draw_and_offer, portrait_choice_count

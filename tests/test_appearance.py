@@ -8,7 +8,8 @@ from io import BytesIO
 import pytest
 
 from colouring_factory import appearance
-from colouring_factory.generators import GeneratorError
+from colouring_factory.apis import web
+from colouring_factory.errors import GeneratorError
 
 PHOTO = b"\x89PNG\r\n\x1a\n" + b"a real photograph would go here"
 
@@ -53,7 +54,7 @@ def test_google_reads_the_description_out_of_the_image_call(monkeypatch) -> None
         captured["body"] = json.loads(request.data.decode("utf-8"))
         return _google_reply("Brown eyes, curly dark hair, light-brown skin.")
 
-    monkeypatch.setattr(appearance, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
     description = appearance.describe_appearance(
         PHOTO, provider_id="google", api_key="AIza-test"
@@ -106,7 +107,7 @@ def test_a_network_failure_is_reported_plainly(monkeypatch) -> None:
     def explode(request, timeout=None):
         raise TimeoutError("no network")
 
-    monkeypatch.setattr(appearance, "urlopen", explode)
+    monkeypatch.setattr(web, "urlopen", explode)
 
     with pytest.raises(GeneratorError) as excinfo:
         appearance.describe_appearance(PHOTO, provider_id="google", api_key="AIza-test")
@@ -115,7 +116,7 @@ def test_a_network_failure_is_reported_plainly(monkeypatch) -> None:
 
 def test_an_empty_reply_is_treated_as_a_failure(monkeypatch) -> None:
     monkeypatch.setattr(
-        appearance, "urlopen", lambda request, timeout=None: _google_reply("   ")
+        web, "urlopen", lambda request, timeout=None: _google_reply("   ")
     )
 
     with pytest.raises(GeneratorError) as excinfo:
@@ -134,7 +135,7 @@ def test_every_photo_is_sent_and_called_the_same_person(monkeypatch) -> None:
         captured["body"] = json.loads(request.data.decode("utf-8"))
         return _google_reply("Brown eyes, wavy dark-brown hair.")
 
-    monkeypatch.setattr(appearance, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
     second = PHOTO + b" second"
     third = PHOTO + b" third"
 
@@ -219,7 +220,7 @@ def test_an_unusable_answer_means_no_close_up(monkeypatch, reply: str) -> None:
 
 def test_google_reads_the_head_box_too(monkeypatch) -> None:
     monkeypatch.setattr(
-        appearance,
+        web,
         "urlopen",
         lambda request, timeout=None: _google_reply(
             '{"left": 0.25, "top": 0.1, "right": 0.55, "bottom": 0.45}'

@@ -33,6 +33,17 @@ class CalibrationProfile:
 
 
 @dataclass(frozen=True)
+class DrawingOrder:
+    """How a picture is to be drawn, and on whose key."""
+
+    api_key: str
+    model: str
+    size: str
+    quality: str = "medium"
+    seed: int | None = None
+
+
+@dataclass(frozen=True)
 class ProcessingOptions:
     threshold: int = 240
     auto_invert: bool = True

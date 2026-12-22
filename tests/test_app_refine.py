@@ -12,6 +12,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import history
+from colouring_factory.apis import web
 from colouring_factory.models import GeneratedArtwork
 from interface.screens import SCREENS
 
@@ -97,8 +98,6 @@ def _stub_google(monkeypatch, changed: bytes):
     import json
     from io import BytesIO
 
-    from colouring_factory import generators
-
     class _Reply(BytesIO):
         def __enter__(self):
             return self
@@ -120,7 +119,7 @@ def _stub_google(monkeypatch, changed: bytes):
         }
         return _Reply(json.dumps(payload).encode())
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
 
 def _connected_studio(chain) -> AppTest:

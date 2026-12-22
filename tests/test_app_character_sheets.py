@@ -26,8 +26,8 @@ from colouring_factory.characters import (
     update_character,
     update_character_portrait,
 )
+from colouring_factory.errors import GeneratorError
 from colouring_factory.faces import Face
-from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.photo_check import GREAT, NO_HELP, PhotoCheck
 from colouring_factory.prompts import PENCIL_STYLE

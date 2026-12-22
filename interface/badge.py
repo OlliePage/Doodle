@@ -7,7 +7,7 @@ import streamlit as st
 from colouring_factory import generators, variations
 from colouring_factory.badge_preview import render_badge_preview
 from colouring_factory.characters import CastMember
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import (
     CalibrationProfile,
     CircleSheetConfig,

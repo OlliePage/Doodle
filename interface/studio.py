@@ -10,7 +10,7 @@ from colouring_factory import generators, variations
 from colouring_factory.browser_drop import DROP_EXTENSIONS
 from colouring_factory.credentials import mask_key
 from colouring_factory.demo import list_demo_artwork
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.image_processing import analyse_line_art
 from colouring_factory.models import ProcessingOptions
 from colouring_factory.photos import MAX_ARTWORK_EDGE_PX, prepare_photo

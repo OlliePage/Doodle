@@ -1,16 +1,11 @@
 from __future__ import annotations
 
-import base64
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
-from .generators import GOOGLE_ENDPOINT, GeneratorError, mime_for
-from .model_watch import ask_text
+from .errors import GeneratorError
 from .providers import get_provider
+from .text_models import ask, json_in
 
 # What actually gets asked for, once, when a character is added: a plain,
 # respectful description a person would give a friend drawing them, not a
@@ -46,67 +41,6 @@ def _instruction(photo_count: int) -> str:
     return _APPEARANCE_INSTRUCTION
 
 
-def _openai_vision_text(
-    model: str, api_key: str, photos: Sequence[bytes], instruction: str
-) -> str:
-    from openai import OpenAI
-
-    client = OpenAI(api_key=api_key, timeout=60.0, max_retries=1)
-    content: list[dict[str, Any]] = [{"type": "text", "text": instruction}]
-    for photo in photos:
-        encoded = base64.b64encode(photo).decode("ascii")
-        content.append(
-            {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_for(photo)};base64,{encoded}"},
-            }
-        )
-    completion = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": content}],
-    )
-    return str(completion.choices[0].message.content or "")
-
-
-def _google_vision_text(
-    model: str, api_key: str, photos: Sequence[bytes], instruction: str
-) -> str:
-    # The same endpoint and input shape refine_with_google already sends: a
-    # text block followed by an image block, rather than the plain string
-    # _google_text uses when there is no picture to attach.
-    body = {
-        "model": model,
-        "input": [
-            {"type": "text", "text": instruction},
-            *(
-                {
-                    "type": "image",
-                    "mime_type": mime_for(photo),
-                    "data": base64.b64encode(photo).decode("ascii"),
-                }
-                for photo in photos
-            ),
-        ],
-    }
-    request = Request(
-        GOOGLE_ENDPOINT,
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "x-goog-api-key": api_key,
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        method="POST",
-    )
-    with urlopen(request, timeout=60) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    for step in payload.get("steps") or ():
-        for block in step.get("content") or ():
-            if isinstance(block, dict) and block.get("type") == "text":
-                return str(block.get("text", ""))
-    return ""
-
-
 def describe_appearance(
     photo: bytes,
     *,
@@ -119,54 +53,34 @@ def describe_appearance(
     One call, made when a character is added, so the colouring a photograph
     could have carried survives into the black-and-white portrait's prompt
     and, later, into the finished colour suggestion. Recraft has no text
-    model at all, so it is refused here the same way written_briefs refuses
-    it for scene planning, rather than being asked and failing lower down.
+    model at all, so it is refused before being asked.
     """
 
     if not photo or not all(more_photos):
         raise ValueError("A photograph is required.")
     photos = (photo, *more_photos)
-    spec = _vision_provider(provider_id, api_key)
-
-    description = _ask_about_photos(
-        spec, api_key, photos, _instruction(len(photos)), "describe"
+    description = _ask_about(
+        photos, _instruction(len(photos)), "describe", provider_id, api_key
     ).strip()
     if not description:
         raise GeneratorError(
-            f"{spec.label} returned no description.", code="appearance_failed"
+            f"{get_provider(provider_id).label} returned no description.",
+            code="appearance_failed",
         )
     return description
 
 
-def _vision_provider(provider_id: str, api_key: str):
-    spec = get_provider(provider_id)
-    if not spec.text_model:
-        raise GeneratorError(f"{spec.label} has no text model.", code="no_text_model")
-    if not api_key.strip():
-        raise GeneratorError(f"{spec.label} is not connected.", code="missing_key")
-    return spec
-
-
-def _ask_about_photos(
-    spec, api_key: str, photos: Sequence[bytes], instruction: str, verb: str
+def _ask_about(
+    photos: Sequence[bytes], instruction: str, verb: str, provider_id: str, api_key: str
 ) -> str:
-    look = _google_vision_text if spec.id == "google" else _openai_vision_text
-    try:
-        return ask_text(
-            spec, lambda model: look(model, api_key.strip(), photos, instruction)
-        )
-    except GeneratorError:
-        raise
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise GeneratorError(
-            f"Could not reach {spec.label} to {verb} the photograph.",
-            code="network",
-        ) from exc
-    except Exception as exc:
-        raise GeneratorError(
-            f"{spec.label} could not {verb} the photograph: {exc}",
-            code="appearance_failed",
-        ) from exc
+    return ask(
+        provider_id,
+        api_key,
+        instruction,
+        *photos,
+        purpose=f"{verb} the photograph",
+        code="appearance_failed",
+    )
 
 
 # Asked once, of the first photo, when photos are chosen: no face-detection
@@ -224,21 +138,17 @@ def locate_faces(
 
     if not photos or not all(photos):
         raise ValueError("A photograph is required.")
-    spec = _vision_provider(provider_id, api_key)
     instruction = (
         _LOCATE_FACE_INSTRUCTION
         if len(photos) == 1
         else _SEVERAL_FACES_INSTRUCTION.format(count=len(photos))
     )
-    reply = _ask_about_photos(spec, api_key, tuple(photos), instruction, "read")
+    reply = _ask_about(photos, instruction, "read", provider_id, api_key)
 
     nothing: list[Box | None] = [None] * len(photos)
-    start, end = reply.find("{"), reply.rfind("}")
     try:
-        payload = json.loads(reply[start : end + 1]) if start >= 0 else None
+        payload = json_in(reply, "{}")
     except ValueError:
-        return nothing
-    if not isinstance(payload, dict):
         return nothing
     entries = payload.get("faces")
     if entries is None and len(photos) == 1:
@@ -294,16 +204,16 @@ def whats_in_the_way(
 
     if not close_ups or not all(close_ups):
         raise ValueError("A photograph is required.")
-    spec = _vision_provider(provider_id, api_key)
-    reply = _ask_about_photos(
-        spec,
-        api_key,
-        tuple(close_ups),
+    reply = _ask_about(
+        close_ups,
         _IN_THE_WAY_INSTRUCTION.format(count=len(close_ups)),
         "check",
+        provider_id,
+        api_key,
     )
+    label = get_provider(provider_id).label
     try:
-        payload = json.loads(reply[reply.find("{") : reply.rfind("}") + 1])
+        payload = json_in(reply, "{}")
         entries = payload["photographs"]
         others = {int(number) for number in payload.get("somebody_else") or ()}
         found = [
@@ -316,12 +226,12 @@ def whats_in_the_way(
         ]
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
         raise GeneratorError(
-            f"{spec.label} gave no clear answer about the photographs.",
+            f"{label} gave no clear answer about the photographs.",
             code="appearance_failed",
         ) from exc
     if len(found) != len(close_ups):
         raise GeneratorError(
-            f"{spec.label} did not answer about every photograph.",
+            f"{label} did not answer about every photograph.",
             code="appearance_failed",
         )
     return found

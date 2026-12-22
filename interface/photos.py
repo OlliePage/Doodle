@@ -14,7 +14,7 @@ from colouring_factory.characters import (
     load_character_faces,
     load_character_photos,
 )
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.photo_check import (
     GREAT,
     NO_HELP,

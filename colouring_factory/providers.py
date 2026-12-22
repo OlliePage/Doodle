@@ -26,13 +26,6 @@ class ProviderSpec:
     # two-way if/else silently gave Gemini users Recraft's instructions.
     setup_hint: str = ""
     billing_button_label: str = "Open API pricing"
-    supports_edit: bool = False
-    # One scale, 1.0 meaning "stay as close to the original as possible".
-    # Recraft's strength runs backwards and OpenAI's input_fidelity is two
-    # words, so each adapter translates rather than storing raw values.
-    # gpt-image-2 ignores this because it always works at high fidelity, which
-    # is the end of the scale Doodle asks for anyway.
-    edit_closeness: float = 0.85
     # How many reference pictures the provider will look at in one request.
     # Zero means it cannot draw from a photograph at all, so the interface never
     # offers the control rather than offering one that fails. Recraft's
@@ -75,7 +68,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
             "so a ChatGPT subscription does not pay for this."
         ),
         billing_button_label="Open API billing",
-        supports_edit=True,
         # OpenAI documents sixteen input images for the GPT image models.
         max_reference_images=16,
         # Every model above was asked for these on 21 December 2026 and drew them.
@@ -112,7 +104,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
             "card."
         ),
         billing_button_label="Open usage and billing",
-        supports_edit=True,
         # Google documents four character references for its default image model.
         max_reference_images=4,
     ),
@@ -137,7 +128,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
             "copy it and return here. Recraft will not issue a token on a zero balance."
         ),
         billing_button_label="Open API pricing",
-        supports_edit=True,
     ),
 }
 

@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
 
-from .generators import GeneratorError, _normalise_error, model_end_dates
+from .apis.openai_api import model_end_dates
+from .errors import GeneratorError, explain, status_of
 from .providers import ProviderSpec, get_provider
 from .storage import data_root
 
@@ -152,15 +153,10 @@ def text_model_in_use(spec: ProviderSpec) -> str:
     return next(iter(_text_models(spec)), "")
 
 
-def _status(exc: Exception) -> int | None:
-    # Google's refusals are urllib errors, which keep the number elsewhere.
-    return exc.code if isinstance(exc, HTTPError) else getattr(exc, "status_code", None)
-
-
 def _has_gone(exc: Exception) -> bool:
     if isinstance(exc, GeneratorError):
         return exc.code == "model_gone"
-    status = _status(exc)
+    status = status_of(exc)
     return status == 404 or ("model_not_found" in str(exc) and status != 403)
 
 
@@ -243,7 +239,7 @@ def _explain(exc: Exception | None, label: str) -> tuple[str, str]:
     words = _own_words(exc)
     if _has_gone(exc):
         return "model_gone", words
-    code = _normalise_error(label, exc, status_code=_status(exc), details=words).code
+    code = explain(label, exc, details=words).code
     if code == "network" and isinstance(exc, HTTPError):
         code = ""
     return code, words

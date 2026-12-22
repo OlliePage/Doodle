@@ -14,7 +14,8 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import generators
-from colouring_factory.generators import GeneratorError
+from colouring_factory.apis import web
+from colouring_factory.errors import GeneratorError
 from colouring_factory.storage import load_settings
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
@@ -109,7 +110,7 @@ class _Reply(BytesIO):
 def test_openai_listing_keeps_only_image_models(monkeypatch) -> None:
     payload = {"data": [{"id": "gpt-5"}, {"id": "gpt-image-2"}, {"id": "gpt-image-3"}]}
     monkeypatch.setattr(
-        generators,
+        web,
         "urlopen",
         lambda request, timeout=None: _Reply(json.dumps(payload).encode()),
     )
@@ -134,7 +135,7 @@ def test_google_listing_strips_the_prefix_and_keeps_image_models(monkeypatch) ->
         captured["headers"] = dict(request.headers)
         return _Reply(json.dumps(payload).encode())
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
     assert generators.list_image_models("google", "AIza-test") == [
         "gemini-3-pro-image",

@@ -7,7 +7,7 @@ from typing import NamedTuple
 import streamlit as st
 
 from colouring_factory.credentials import resolve_provider_key
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.providers import (
     DEFAULT_PROVIDER,
     PROVIDERS,

@@ -7,7 +7,7 @@ from datetime import date
 import streamlit as st
 
 from colouring_factory import generators, model_watch
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.providers import PROVIDERS, get_provider, provider_id_from_label
 from colouring_factory.storage import change_settings, load_settings, save_settings
 from interface.problems import in_words

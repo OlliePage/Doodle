@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from colouring_factory import generators, wordsearch_clues
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 
 PNG = (Path(__file__).parent.parent / "assets" / "demo_dinosaur.png").read_bytes()

@@ -6,7 +6,7 @@ import streamlit as st
 
 from colouring_factory import faces
 from colouring_factory.characters import Character, delete_character
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from interface.cast import character_portrait
 from interface.character_edit import render_character_edit
 from interface.portraits import (

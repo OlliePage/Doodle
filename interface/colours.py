@@ -7,7 +7,7 @@ import hashlib
 import streamlit as st
 
 from colouring_factory import generators
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.prompts import build_colour_suggestion_prompt
 from colouring_factory.storage import load_settings
 from interface.artwork import is_shaded
@@ -74,11 +74,6 @@ def render_doodle_with_colours(
         return
 
     service = service_in_use()
-    if not service.spec.supports_edit:
-        st.caption(
-            f"{service.spec.label} cannot colour a picture in. Connect OpenAI or Google Gemini to try it."
-        )
-        return
     busy_key = f"busy_colour_{key_prefix}"
     if not st.button(
         "Colour it in for me",

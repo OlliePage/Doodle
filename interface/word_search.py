@@ -11,7 +11,7 @@ import streamlit as st
 
 from colouring_factory import characters
 from colouring_factory.characters import character_brief
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.storage import (
     change_settings,
     load_settings,

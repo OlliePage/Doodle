@@ -74,14 +74,14 @@ def _capture_edit_request(monkeypatch) -> dict:
     with pytest.raises(Exception):
         # The fake returns no image bytes, which is fine: the request has
         # already been captured by then.
-        generators.refine_with_openai(
+        generators.refine_with_provider(
+            provider_id="openai",
             api_key="sk-test",
             image_bytes=ORIGINAL,
             prompt="give the bear a hat",
             model="gpt-image-2",
             size="1024x1536",
             quality="medium",
-            closeness=0.85,
         )
     assert calls, "the edit request was never made"
     return calls[0]

@@ -1,7 +1,8 @@
 import pytest
 
 from colouring_factory import wordsearch_words as ww
-from colouring_factory.generators import GeneratorError
+from colouring_factory.apis import google_api, openai_api
+from colouring_factory.errors import GeneratorError
 
 KW = dict(word_count=8, min_len=3, max_len=6)
 
@@ -36,8 +37,8 @@ def test_built_in_topics_match_plurals_and_synonyms(topic, expected) -> None:
 
 def test_text_model_reply_is_filtered_by_letter_count(monkeypatch) -> None:
     monkeypatch.setattr(
-        ww,
-        "_openai_text",
+        openai_api,
+        "write",
         lambda model, key, instruction: (
             '["Cat", "fire engine", "elephant", "ox", "cat", "dog", "ice cream"]'
         ),
@@ -50,8 +51,8 @@ def test_text_model_reply_is_filtered_by_letter_count(monkeypatch) -> None:
 
 
 def test_google_provider_uses_the_google_helper(monkeypatch) -> None:
-    monkeypatch.setattr(ww, "_openai_text", _no_model_call)
-    monkeypatch.setattr(ww, "_google_text", lambda model, key, instruction: '["owl"]')
+    monkeypatch.setattr(openai_api, "write", _no_model_call)
+    monkeypatch.setattr(google_api, "write", lambda model, key, instruction: '["owl"]')
     assert ww.words_for_topic("birds", provider_id="google", api_key="k", **KW) == [
         "owl"
     ]
@@ -61,7 +62,7 @@ def test_text_model_failure_falls_back_to_built_in(monkeypatch) -> None:
     def boom(*args):
         raise OSError("offline")
 
-    monkeypatch.setattr(ww, "_openai_text", boom)
+    monkeypatch.setattr(openai_api, "write", boom)
     words = ww.words_for_topic("farm", provider_id="openai", api_key="k", **KW)
     assert "tractor" not in words  # 7 letters, over the limit
     assert "barn" in words
@@ -87,7 +88,7 @@ def test_each_word_is_given_the_meaning_it_has_on_its_own_sheet(monkeypatch) -> 
             '"teddy bear = teddy bear"]'
         )
 
-    monkeypatch.setattr(ww, "_openai_text", answer)
+    monkeypatch.setattr(openai_api, "write", answer)
     meanings = ww.meanings_for_sheet(
         FAMILY,
         topic="our family",
@@ -117,7 +118,7 @@ def test_a_word_the_model_skips_or_garbles_is_asked_about_again(monkeypatch) -> 
         '["mummy = mum", "teacher = teacher", "naomi = girl with glasses", '
         '"rose = the girl with plaits", "teddy bear = teddy bear"]',
     ]
-    monkeypatch.setattr(ww, "_openai_text", lambda *args: replies.pop(0))
+    monkeypatch.setattr(openai_api, "write", lambda *args: replies.pop(0))
     meanings = ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k")
     assert replies == []
     assert meanings == {
@@ -135,7 +136,7 @@ def test_a_list_only_half_understood_is_not_called_understood(monkeypatch) -> No
         '["rose = girl", "teacher = teacher", "naomi = girl with glasses", '
         '"teddy bear = teddy bear"]'
     )
-    monkeypatch.setattr(ww, "_openai_text", lambda *args: everything_but_mummy)
+    monkeypatch.setattr(openai_api, "write", lambda *args: everything_but_mummy)
     assert ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k") is None
 
 
@@ -143,7 +144,7 @@ def test_a_list_only_half_understood_is_not_called_understood(monkeypatch) -> No
 def test_no_usable_answer_is_not_mistaken_for_plain_words(monkeypatch, reply) -> None:
     # None means "nobody has worked this out yet", so a later open asks again;
     # a dictionary would be saved with the sheet as the answer.
-    monkeypatch.setattr(ww, "_openai_text", lambda *args: reply)
+    monkeypatch.setattr(openai_api, "write", lambda *args: reply)
     assert ww.meanings_for_sheet(FAMILY, provider_id="openai", api_key="k") is None
 
 

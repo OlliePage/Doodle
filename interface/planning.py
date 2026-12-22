@@ -10,7 +10,7 @@ import streamlit as st
 
 from colouring_factory import appearance, model_watch, variations
 from colouring_factory.characters import CastMember
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.prompts import (
     STYLE_PRESETS,
     build_caricature_prompt,

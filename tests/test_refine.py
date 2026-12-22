@@ -6,13 +6,9 @@ from io import BytesIO
 
 import pytest
 
-from colouring_factory import generators
-from colouring_factory.generators import (
-    GeneratorError,
-    refine_with_google,
-    refine_with_provider,
-    refine_with_recraft,
-)
+from colouring_factory.apis import web
+from colouring_factory.errors import GeneratorError
+from colouring_factory.generators import refine_with_provider
 
 PIXEL = base64.b64encode(b"fake-png-bytes").decode("ascii")
 ORIGINAL = b"\x89PNG\r\n\x1a\noriginal-image-bytes"
@@ -48,9 +44,10 @@ def test_google_sends_the_instruction_and_the_image_together(monkeypatch) -> Non
         captured["headers"] = dict(request.headers)
         return _google_image_reply()
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
-    art = refine_with_google(
+    art = refine_with_provider(
+        provider_id="google",
         api_key="AIza-test",
         image_bytes=ORIGINAL,
         prompt="give the bear a hat",
@@ -77,22 +74,23 @@ def test_recraft_sends_multipart_with_a_low_strength(monkeypatch) -> None:
         captured["raw"] = request.data
         return _recraft_reply()
 
-    monkeypatch.setattr(generators, "urlopen", fake_urlopen)
+    monkeypatch.setattr(web, "urlopen", fake_urlopen)
 
-    refine_with_recraft(
+    refine_with_provider(
+        provider_id="recraft",
         api_key="token",
         image_bytes=ORIGINAL,
         prompt="give the bear a hat",
         model="recraftv4_1",
-        closeness=0.85,
+        size="3:4",
     )
 
-    assert captured["url"] == generators.RECRAFT_EDIT_ENDPOINT
+    assert captured["url"].endswith("/images/imageToImage")
     assert captured["type"].startswith("multipart/form-data; boundary=")
     assert ORIGINAL in captured["raw"]
     assert b'name="prompt"' in captured["raw"]
 
-    # strength is difference, so closeness 0.85 must send roughly 0.15, not 0.85.
+    # Strength is how far to move from the original, so it has to be low.
     body = captured["raw"].decode("latin-1")
     strength = body.split('name="strength"')[1].split("\r\n\r\n")[1].split("\r\n")[0]
     assert float(strength) == pytest.approx(0.15, abs=0.01)
@@ -115,13 +113,13 @@ def test_openai_asks_to_stay_faithful_to_the_original(monkeypatch) -> None:
     fake_module.OpenAI = _Client
     monkeypatch.setitem(sys.modules, "openai", fake_module)
 
-    generators.refine_with_openai(
+    refine_with_provider(
+        provider_id="openai",
         api_key="sk-test",
         image_bytes=ORIGINAL,
         prompt="give the bear a hat",
         model="gpt-image-1",
         size="1024x1536",
-        closeness=0.85,
     )
 
     # OpenAI rejects a number here. This assertion once required the float the
@@ -149,7 +147,7 @@ def _stub_openai_content_refusal(monkeypatch) -> None:
 def test_a_refusal_that_carried_a_photograph_gets_its_own_code(monkeypatch) -> None:
     """A refused photograph must not be explained as a wording problem.
 
-    _normalise_error classifies on the response text alone and cannot know a
+    A refusal is classified on the response text alone and cannot know a
     picture was attached, so the only layer that can tell is the one that
     attached it.
     """
@@ -235,15 +233,16 @@ def test_an_unknown_provider_says_so() -> None:
             model="m",
             size="3:4",
         )
-    assert caught.value.code in {"unsupported_provider", "edit_unsupported"}
+    assert caught.value.code == "unsupported_provider"
 
 
 def test_an_empty_reply_is_explained(monkeypatch) -> None:
     empty = _FakeResponse(json.dumps({"steps": []}).encode("utf-8"))
-    monkeypatch.setattr(generators, "urlopen", lambda request, timeout=None: empty)
+    monkeypatch.setattr(web, "urlopen", lambda request, timeout=None: empty)
 
     with pytest.raises(GeneratorError) as caught:
-        refine_with_google(
+        refine_with_provider(
+            provider_id="google",
             api_key="AIza-test",
             image_bytes=ORIGINAL,
             prompt="give it a hat",
@@ -267,20 +266,10 @@ def test_an_empty_instruction_is_refused() -> None:
 
 def test_the_multipart_body_round_trips_binary_unchanged() -> None:
     awkward = bytes(range(256))
-    body, content_type = generators._multipart_body(
+    body, content_type = web.multipart_body(
         {"prompt": "hat"}, {"image": ("doodle.png", awkward, "image/png")}
     )
     assert awkward in body
     assert content_type.startswith("multipart/form-data; boundary=")
     boundary = content_type.split("boundary=")[1]
     assert body.endswith(f"--{boundary}--\r\n".encode())
-
-
-def test_openai_is_only_ever_sent_a_word_it_accepts() -> None:
-    for closeness in (0.0, 0.2, 0.49, 0.5, 0.85, 1.0):
-        assert generators.openai_input_fidelity(closeness) in {"high", "low"}
-
-    # Closeness runs from 0 to 1, so the halfway point decides which of the two
-    # settings a given number means.
-    assert generators.openai_input_fidelity(0.85) == "high"
-    assert generators.openai_input_fidelity(0.2) == "low"

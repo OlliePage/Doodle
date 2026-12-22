@@ -8,7 +8,7 @@ import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
 from colouring_factory import model_watch
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.storage import load_settings, quick_drawing_options
 from colouring_factory.timings import (
     BUCKET_COUNT,

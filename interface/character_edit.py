@@ -17,7 +17,7 @@ from colouring_factory.characters import (
     update_character,
     update_character_photos,
 )
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from interface.character_fields import description_boxes, kind_picker
 from interface.photos import choose_photos, pictures_on_file, prepared_photos
 from interface.portraits import redraw_character, remember_photos

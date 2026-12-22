@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from colouring_factory import variations
+from colouring_factory.apis import openai_api
 from colouring_factory.prompts import (
     DEFAULT_STYLE,
     EVERYONE_ELSE_RULE,
@@ -50,7 +50,7 @@ def test_the_planner_is_told_what_the_cast_look_like_so_friends_differ(
         asked.append(instruction)
         return '[{"layout": "Aria sits on its back.", "faces": "Aria: laughing."}]'
 
-    monkeypatch.setattr(variations, "_openai_text", reply)
+    monkeypatch.setattr(openai_api, "write", reply)
     stage_scenes(
         ["riding a dinosaur with two friends"],
         ["Aria", "Ted"],

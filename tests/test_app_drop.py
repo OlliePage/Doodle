@@ -23,7 +23,7 @@ from streamlit.testing.v1 import AppTest
 
 from colouring_factory import appearance, characters, generators, timings
 from colouring_factory.characters import save_character
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.prompts import DROPPED_PICTURE_RULE
 from colouring_factory.providers import get_provider

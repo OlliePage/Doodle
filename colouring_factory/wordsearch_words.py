@@ -1,9 +1,8 @@
 import re
 
-from .generators import GeneratorError
-from .model_watch import ask_text, record_problem
-from .providers import get_provider
-from .variations import _extract_json_array, _google_text, _openai_text
+from .errors import GeneratorError
+from .model_watch import record_problem
+from .text_models import ask, list_in
 
 # British English, short familiar nouns a young child can picture and draw.
 BUILT_IN_TOPICS: dict[str, tuple[str, ...]] = {
@@ -371,18 +370,13 @@ def _clean(words, *, min_len: int, max_len: int) -> list[str]:
     return kept
 
 
-def _ask_text_model(
-    topic: str, count: int, min_len: int, max_len: int, provider_id: str, api_key: str
-) -> list[str]:
-    spec = get_provider(provider_id)
-    if not spec.text_model or not api_key.strip():
-        raise GeneratorError(f"{spec.label} has no text model.", code="no_text_model")
-    instruction = _INSTRUCTION.format(
-        count=count, topic=topic, min_len=min_len, max_len=max_len
-    )
-    ask = _google_text if spec.id == "google" else _openai_text
-    return _extract_json_array(
-        ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+def _ask(instruction: str, provider_id: str, api_key: str) -> str:
+    return ask(
+        provider_id,
+        api_key,
+        instruction,
+        purpose="think about the words",
+        code="brief_failed",
     )
 
 
@@ -400,10 +394,14 @@ def words_for_topic(
     fault: Exception | None = None
     try:
         # Spares, because the model's words are filtered and may repeat.
-        candidates = _ask_text_model(
-            topic, word_count + 4, min_len, max_len, provider_id, api_key
+        reply = _ask(
+            _INSTRUCTION.format(
+                count=word_count + 4, topic=topic, min_len=min_len, max_len=max_len
+            ),
+            provider_id,
+            api_key,
         )
-        words = _clean(candidates, min_len=min_len, max_len=max_len)
+        words = _clean(list_in(reply), min_len=min_len, max_len=max_len)
     except Exception as exc:
         # Any provider failure still leaves the built-in lists to fall back on.
         fault = exc
@@ -471,9 +469,6 @@ def meanings_for_sheet(
     so, and ask again another time.
     """
 
-    spec = get_provider(provider_id)
-    if not spec.text_model or not api_key.strip():
-        return None
     instruction = _MEANING_INSTRUCTION.format(
         topic=f" The topic is: {topic.strip()}." if topic.strip() else "",
         words=", ".join(words),
@@ -484,15 +479,12 @@ def meanings_for_sheet(
             else ""
         ),
     )
-    ask = _google_text if spec.id == "google" else _openai_text
     found: dict[str, str] = {}
     # Asked again if a word was missed. Half an answer is no answer: saved with
     # the sheet, it would leave the missed word wrong for good.
     for _attempt in range(2):
         try:
-            lines = _extract_json_array(
-                ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
-            )
+            lines = list_in(_ask(instruction, provider_id, api_key))
         except Exception as exc:
             record_problem("meanings", _MEANINGS_UNKNOWN, exc, provider_id)
             return None
@@ -553,13 +545,9 @@ def title_for_sheet(
     else:
         about = "The words to find are: " + ", ".join(words) + "."
     fallback = _short_fallback(topic) or "Find these words"
-    spec = get_provider(provider_id)
-    if not spec.text_model or not api_key.strip():
-        return fallback
     instruction = _TITLE_INSTRUCTION.format(about=about, limit=TITLE_LIMIT)
     try:
-        ask = _google_text if spec.id == "google" else _openai_text
-        reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+        reply = _ask(instruction, provider_id, api_key)
     except Exception as exc:
         record_problem("title", _PLAIN_TITLE, exc, provider_id)
         return fallback

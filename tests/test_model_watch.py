@@ -9,8 +9,8 @@ from urllib.error import HTTPError
 
 import pytest
 
-from colouring_factory import generators, model_watch
-from colouring_factory.generators import GeneratorError
+from colouring_factory import model_watch
+from colouring_factory.errors import GeneratorError, explain
 from colouring_factory.providers import PROVIDERS
 
 OPENAI = PROVIDERS["openai"]
@@ -284,7 +284,7 @@ def test_a_damaged_file_is_ignored() -> None:
 def test_a_withdrawn_drawing_model_has_its_own_explanation(
     status, details, code
 ) -> None:
-    error = generators._normalise_error(
-        "OpenAI", RuntimeError(""), status_code=status, details=details
-    )
+    refusal = RuntimeError("")
+    refusal.status_code = status
+    error = explain("OpenAI", refusal, details=details)
     assert error.code == code

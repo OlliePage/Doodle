@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-import json
-import re
 from dataclasses import dataclass, replace
 from itertools import zip_longest
 from typing import Sequence
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
-from .generators import GOOGLE_ENDPOINT, GeneratorError
-from .model_watch import ask_text, record_problem
+from .errors import GeneratorError
+from .model_watch import record_problem
 from .models import GeneratedArtwork
-from .providers import get_provider
+from .text_models import ask, json_in, list_in, same_words
 
 VARIATION_AXES: dict[str, tuple[str, ...]] = {
     "moment": (
@@ -97,66 +93,6 @@ _BRIEF_CAST = (
 )
 
 
-def _extract_json_array(text: str) -> list[str]:
-    stripped = text.strip()
-    fenced = re.search(r"```(?:json)?\s*(.+?)\s*```", stripped, re.DOTALL)
-    if fenced:
-        stripped = fenced.group(1).strip()
-    if not stripped.startswith("["):
-        bracketed = re.search(r"\[.*\]", stripped, re.DOTALL)
-        if not bracketed:
-            raise GeneratorError(
-                "The text model did not return a list of scenes.", code="brief_format"
-            )
-        stripped = bracketed.group(0)
-    try:
-        parsed = json.loads(stripped)
-    except json.JSONDecodeError as exc:
-        raise GeneratorError(
-            "The text model returned unreadable scenes.", code="brief_format"
-        ) from exc
-    if not isinstance(parsed, list):
-        raise GeneratorError(
-            "The text model did not return a list of scenes.", code="brief_format"
-        )
-    return [str(item).strip() for item in parsed]
-
-
-def _google_text(model: str, api_key: str, instruction: str) -> str:
-    # A plain string rather than the block list used for image generation. The
-    # Interactions API types `input` as "Content or array(Content) or
-    # array(Step) or string", so both forms are valid; the string is the
-    # documented shape for a plain text request.
-    request = Request(
-        GOOGLE_ENDPOINT,
-        data=json.dumps({"model": model, "input": instruction}).encode("utf-8"),
-        headers={
-            "x-goog-api-key": api_key,
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
-        method="POST",
-    )
-    with urlopen(request, timeout=60) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    for step in payload.get("steps") or ():
-        for block in step.get("content") or ():
-            if isinstance(block, dict) and block.get("type") == "text":
-                return str(block.get("text", ""))
-    return ""
-
-
-def _openai_text(model: str, api_key: str, instruction: str) -> str:
-    from openai import OpenAI
-
-    client = OpenAI(api_key=api_key, timeout=60.0, max_retries=1)
-    completion = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": instruction}],
-    )
-    return str(completion.choices[0].message.content or "")
-
-
 def written_briefs(
     concept: str,
     count: int,
@@ -169,39 +105,26 @@ def written_briefs(
     if not concept:
         raise ValueError("A picture idea is required.")
 
-    spec = get_provider(provider_id)
-    if not spec.text_model:
-        raise GeneratorError(f"{spec.label} has no text model.", code="no_text_model")
-    if not api_key.strip():
-        raise GeneratorError(f"{spec.label} is not connected.", code="missing_key")
-
     instruction = _BRIEF_INSTRUCTION.format(
         count=count,
         concept=concept,
         cast=_BRIEF_CAST.format(cast="; ".join(cast)) if cast else "",
     )
-    try:
-        ask = _google_text if spec.id == "google" else _openai_text
-        reply = ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
-    except GeneratorError:
-        raise
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise GeneratorError(
-            f"Could not reach {spec.label} to plan the scenes.", code="network"
-        ) from exc
-    except Exception as exc:
-        raise GeneratorError(
-            f"{spec.label} could not plan the scenes: {exc}", code="brief_failed"
-        ) from exc
-
-    briefs = _extract_json_array(reply)
+    briefs = list_in(
+        ask(
+            provider_id,
+            api_key,
+            instruction,
+            purpose="plan the scenes",
+            code="brief_failed",
+        )
+    )
     if len(briefs) != count or any(not brief for brief in briefs):
         raise GeneratorError(
             "The text model returned the wrong number of scenes.", code="brief_format"
         )
 
-    normalised = {re.sub(r"[^a-z0-9]+", " ", brief.lower()).strip() for brief in briefs}
-    if len(normalised) != count:
+    if len({same_words(brief) for brief in briefs}) != count:
         raise GeneratorError("The text model repeated a scene.", code="brief_format")
 
     return tuple(briefs)
@@ -358,14 +281,13 @@ class Staging:
     faces: str = ""
 
 
-def _staging_objects(reply: str) -> list[Staging]:
-    payload = json.loads(reply[reply.index("[") : reply.rindex("]") + 1])
+def _stagings_in(reply: str) -> list[Staging]:
     staged = [
         Staging(
             layout=str(entry["layout"] or "").strip(),
             faces=str(entry.get("faces") or "").strip(),
         )
-        for entry in payload
+        for entry in json_in(reply, "[]")
     ]
     if not all(staging.layout for staging in staged):
         raise ValueError("A scene came back without a layout.")
@@ -389,9 +311,6 @@ def stage_scenes(
     """
 
     nothing = tuple(Staging() for _ in scenes)
-    spec = get_provider(provider_id)
-    if not scenes or not spec.text_model or not api_key.strip():
-        return nothing
     instruction = _STAGING_INSTRUCTION.format(
         shape=_SHAPES.get(target, _SHAPES["Flexible"]),
         style=f" {style_note.strip()}" if style_note.strip() else "",
@@ -410,9 +329,14 @@ def stage_scenes(
         faces=_FACES_WANTED if names else "an empty string.",
     )
     try:
-        ask = _google_text if spec.id == "google" else _openai_text
-        staged = _staging_objects(
-            ask_text(spec, lambda model: ask(model, api_key.strip(), instruction))
+        staged = _stagings_in(
+            ask(
+                provider_id,
+                api_key,
+                instruction,
+                purpose="plan the scenes",
+                code="brief_failed",
+            )
         )
     except Exception as exc:
         record_problem("staging", _UNPLANNED, exc, provider_id)

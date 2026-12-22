@@ -14,7 +14,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import generators, timings, variations
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.storage import load_settings, save_settings
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")

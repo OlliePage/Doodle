@@ -9,7 +9,7 @@ import streamlit as st
 from colouring_factory import generators, timings
 from colouring_factory.credentials import delete_provider_key
 from colouring_factory.demo import list_demo_artwork
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.prompts import build_paired_sheet_prompt
 from colouring_factory.storage import load_settings

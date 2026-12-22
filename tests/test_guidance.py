@@ -1,7 +1,6 @@
 import re
 from pathlib import Path
 
-from colouring_factory import generators, variations
 from colouring_factory.guidance import GUIDANCE_CODES, Guidance, guidance_for
 from colouring_factory.layouts import (
     compute_circle_sheet_plan,
@@ -17,30 +16,14 @@ def _codes_raised_in_source(source: str) -> set[str]:
     return set(CODE_PATTERN.findall(source))
 
 
-def _codes_raised_in(module) -> set[str]:
-    return _codes_raised_in_source(Path(module.__file__).read_text(encoding="utf-8"))
-
-
 def _every_raisable_code() -> set[str]:
     """Every error code raised anywhere in the project."""
 
     codes: set[str] = set()
     for folder in ("colouring_factory", "interface"):
-        for path in (PROJECT_ROOT / folder).glob("*.py"):
+        for path in (PROJECT_ROOT / folder).rglob("*.py"):
             codes |= _codes_raised_in_source(path.read_text(encoding="utf-8"))
     return codes
-
-
-def test_every_generator_error_code_has_guidance() -> None:
-    raised = _codes_raised_in(generators)
-    assert raised, "no error codes found in generators.py"
-    missing = raised - GUIDANCE_CODES
-    assert not missing, f"no guidance for: {sorted(missing)}"
-
-
-def test_every_variation_error_code_has_guidance() -> None:
-    missing = _codes_raised_in(variations) - GUIDANCE_CODES
-    assert not missing, f"no guidance for: {sorted(missing)}"
 
 
 def test_every_module_that_raises_a_code_is_scanned() -> None:
@@ -110,14 +93,6 @@ def test_the_suggested_margin_is_a_whole_half_millimetre() -> None:
     suggested = largest_margin_that_fits(config)
     assert suggested is not None
     assert (suggested * 2.0) == int(suggested * 2.0)
-
-
-def test_the_refinement_failures_have_guidance() -> None:
-    for code in ("edit_unsupported", "edit_failed"):
-        entry = guidance_for(code)
-        assert entry.title.strip()
-        assert entry.fix.strip()
-        assert entry.control.strip()
 
 
 def test_a_failed_refinement_reassures_that_nothing_was_lost() -> None:

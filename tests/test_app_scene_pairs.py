@@ -16,7 +16,7 @@ from streamlit.testing.v1 import AppTest
 
 from colouring_factory import generators, variations
 from colouring_factory.characters import save_character
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.storage import load_doodle, save_settings
 

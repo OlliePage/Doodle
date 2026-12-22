@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 
 from colouring_factory import appearance, model_watch
 from colouring_factory.browser_drop import DROP_EXTENSIONS
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.photos import prepare_photo
 from colouring_factory.providers import get_provider
 from interface.services import active_provider_id, provider_key

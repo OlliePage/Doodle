@@ -9,7 +9,8 @@ import json
 
 import pytest
 
-from colouring_factory import model_watch, variations
+from colouring_factory import model_watch
+from colouring_factory.apis import openai_api
 from colouring_factory.prompts import (
     DEFAULT_STYLE,
     PENCIL_STYLE,
@@ -28,7 +29,7 @@ def _replying(monkeypatch, reply) -> list[str]:
         asked.append(instruction)
         return reply if isinstance(reply, str) else json.dumps(reply)
 
-    monkeypatch.setattr(variations, "_openai_text", fake_text)
+    monkeypatch.setattr(openai_api, "write", fake_text)
     return asked
 
 
@@ -99,7 +100,7 @@ def test_no_answer_never_stops_the_drawing(monkeypatch) -> None:
     def broken(*_args):
         raise TimeoutError
 
-    monkeypatch.setattr(variations, "_openai_text", broken)
+    monkeypatch.setattr(openai_api, "write", broken)
     assert _stage(["a"], ["Aria"]) == (Staging(),)
 
 

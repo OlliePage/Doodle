@@ -10,7 +10,7 @@ from colouring_factory.credentials import (
     mask_key,
     save_provider_key,
 )
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.providers import (
     DEFAULT_PROVIDER,
     PROVIDERS,

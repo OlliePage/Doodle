@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from colouring_factory import generators
-from colouring_factory.generators import GeneratorError
+from colouring_factory.errors import GeneratorError
 from colouring_factory.image_processing import normalise_line_art
 from colouring_factory.model_watch import record_problem
 from colouring_factory.models import ProcessingOptions
