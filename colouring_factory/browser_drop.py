@@ -179,7 +179,7 @@ _TEMPLATE = """
     }
 
     // Resolved here and never at setup time: this script runs before the
-    // elements declared below it in app.py have rendered, so a reference
+    // elements declared below it on the page have rendered, so a reference
     // taken when the block mounts is null for the life of the page.
     var input = document.querySelector(
       '.st-key-doodle-drop-well input[data-testid="stFileUploaderDropzoneInput"]'

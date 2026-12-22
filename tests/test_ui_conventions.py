@@ -105,7 +105,7 @@ def _generate() -> AppTest:
     return at
 
 
-def _characters() -> AppTest:
+def saved_characters() -> AppTest:
     at = AppTest.from_file(APP, default_timeout=120)
     at.session_state["screen"] = "characters"
     at.run()
@@ -126,118 +126,27 @@ def _every_screen() -> list[AppTest]:
         _history(),
         _favourites(),
         _generate(),
-        _characters(),
+        saved_characters(),
     ]
 
 
 def _all_labels(at: AppTest) -> list[str]:
-    labels: list[str] = []
-    for group in (
-        at.button,
-        at.get("link_button"),
-        at.get("download_button"),
-        at.text_input,
-        at.text_area,
-        at.number_input,
-        at.selectbox,
-        at.radio,
-        at.checkbox,
-        at.slider,
-        at.segmented_control,
-        at.get("file_uploader"),
-        at.get("toggle"),
-        at.get("multiselect"),
-    ):
-        labels.extend(widget.label for widget in group)
-    return [label for label in labels if label]
+    """What every control and heading on the page is called, whatever its kind."""
+
+    elements = [node for block in (at.main, at.sidebar) for node in block]
+    labels = [getattr(node.proto, "label", "") for node in elements if node.proto]
+    return [label for label in labels if isinstance(label, str) and label]
 
 
-def test_uploader_and_toggle_labels_are_checked() -> None:
-    """The label sweep must see every widget family a screen can hold.
-
-    On 2026-08-30 _all_labels iterated eleven families and missed
-    file_uploader, toggle and multiselect, so an uploader's label was
-    subject to neither the glyph rule nor the sentence-case rule.
-    """
-
-    labels = _all_labels(_upload())
-    assert any("upload" in label.lower() for label in labels)
-
-
-class _FakeFamily(list):
-    """One widget family's worth of labelled stand-ins, from a fake AppTest."""
-
-
-class _FakeWidget:
-    def __init__(self, label: str) -> None:
-        self.label = label
-
-
-class _FakeAt:
-    """Stands in for AppTest so the sweep can be proven to visit every
-    family without app.py needing a real toggle or multiselect of its own —
-    neither widget type is used anywhere in the app today, so a sweep over
-    the real app can never prove those two lines of _all_labels still run."""
-
-    def __init__(self, families: dict[str, list[str]]) -> None:
-        self._families = families
-
-    def __getattr__(self, name: str) -> _FakeFamily:
-        return _FakeFamily(_FakeWidget(label) for label in self._families.get(name, []))
-
-    def get(self, name: str) -> _FakeFamily:
-        return _FakeFamily(_FakeWidget(label) for label in self._families.get(name, []))
-
-
-def test_the_label_sweep_visits_every_widget_family_it_names() -> None:
-    """On 2026-08-30 dropping file_uploader, toggle and multiselect from
-    _all_labels left every existing test green, because the only test
-    naming them (above) drives the real app, which has no toggle or
-    multiselect for the dropped lines to have ever caught. One label per
-    family, on a fake double, proves each accessor is actually reached:
-    drop any one of the three .get(...) calls this test names and this
-    test fails by the label going missing."""
-
-    fake = _FakeAt(
-        {
-            "button": ["real button"],
-            "link_button": ["real link button"],
-            "download_button": ["real download button"],
-            "text_input": ["real text input"],
-            "text_area": ["real text area"],
-            "number_input": ["real number input"],
-            "selectbox": ["real selectbox"],
-            "radio": ["real radio"],
-            "checkbox": ["real checkbox"],
-            "slider": ["real slider"],
-            "segmented_control": ["real segmented control"],
-            "file_uploader": ["Add a picture"],
-            "toggle": ["Show suggested colours"],
-            "multiselect": ["Choose several"],
-        }
-    )
-
-    labels = _all_labels(fake)
-    for expected in ("Add a picture", "Show suggested colours", "Choose several"):
-        assert expected in labels, f"{expected!r} missing from {labels}"
-
-
-def test_no_control_uses_a_typed_glyph_as_an_icon() -> None:
-    offenders = []
-    for at in _every_screen():
-        offenders += [
-            label for label in _all_labels(at) if any(g in label for g in GLYPH_ICONS)
-        ]
+def test_no_control_uses_a_typed_glyph_or_emoji_as_an_icon() -> None:
+    glyph = re.compile(f"[{GLYPH_ICONS}\U0001f300-\U0001faff]")
+    offenders = [
+        label
+        for at in _every_screen()
+        for label in _all_labels(at)
+        if glyph.search(label)
+    ]
     assert not offenders, f"use icon=':material/...:' instead of: {offenders}"
-
-
-def test_the_source_uses_material_icons_rather_than_emoji_on_buttons() -> None:
-    source = Path(APP).read_text(encoding="utf-8")
-    # The page icon in set_page_config takes no Material Symbol, so it is the
-    # one place an emoji is allowed.
-    without_page_icon = source.replace('page_icon="✏️"', "")
-    emoji = re.findall(r'"[^"\n]*[\U0001F300-\U0001FAFF][^"\n]*"', without_page_icon)
-    assert not emoji, f"emoji outside page_icon: {emoji}"
 
 
 def test_one_label_per_setting_across_the_layout_forms() -> None:
@@ -311,8 +220,12 @@ def test_no_button_carries_a_step_number() -> None:
 
 
 def test_step_headings_share_one_style() -> None:
-    source = Path(APP).read_text(encoding="utf-8")
-    headings = re.findall(r'step-label">([^<]+)<', source)
+    headings = [
+        heading
+        for at in _every_screen()
+        for block in at.markdown
+        for heading in re.findall(r'step-label">([^<]+)<', block.value)
+    ]
     assert headings, "no step headings found"
     for heading in headings:
         assert re.match(r"^Step \d+ · ", heading), heading
@@ -327,6 +240,7 @@ def test_labels_are_sentence_case() -> None:
         "Doodle",
         "Gemini",
         "Google",
+        "I",
         "Mac",
         "OpenAI",
         "PDF",

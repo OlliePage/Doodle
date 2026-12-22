@@ -1,0 +1,19 @@
+[data-testid="stHeader"], [data-testid="stToolbar"],
+[data-testid="collapsedControl"], [data-testid="stSidebar"] {display:none!important;}
+.block-container, [data-testid="stMainBlockContainer"] {
+  max-width: 720px!important;
+  padding-top: clamp(2.25rem, 6vh, 4rem)!important;
+  padding-bottom: 4rem!important;
+}
+.connection-title {text-align:center;font-size:1.65rem;font-weight:780;margin:.55rem 0 .35rem;}
+.connection-subtitle {text-align:center;color:#676b70;font-size:1rem;margin:0 auto 1.6rem;max-width:560px;}
+.idea-waiting {border:1px solid #e4e7eb;border-radius:1rem;background:#fafafa;padding:.9rem 1rem;margin:0 0 1.25rem;}
+.idea-waiting__label {font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;color:#777b81;font-weight:750;margin-bottom:.3rem;}
+.provider-note {border:1px solid #e4e7eb;border-radius:1rem;padding:1rem 1.05rem;margin:.7rem 0 1rem;background:#fff;}
+.provider-note strong {display:block;margin-bottom:.2rem;}
+[data-testid="stForm"] {border:0!important;padding:0!important;}
+[data-testid="stForm"] [data-testid="InputInstructions"] {display:none!important;}
+@media (max-width:640px) {
+  .connection-title {font-size:1.4rem;}
+  .block-container, [data-testid="stMainBlockContainer"] {padding:2rem 1rem 3rem!important;}
+}

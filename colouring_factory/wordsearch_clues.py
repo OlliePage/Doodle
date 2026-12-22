@@ -25,7 +25,7 @@ def clue_prompt(subject: str) -> str:
     )
 
 
-def _slug(text: str) -> str:
+def slug(text: str) -> str:
     # Provider and model ids can hold slashes and colons; a word can hold
     # spaces or punctuation. All of them become one path component.
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "clue"
@@ -35,9 +35,9 @@ def _cache_path(subject: str, provider_id: str, model: str) -> Path:
     return (
         data_root()
         / "clue_cache"
-        / _slug(provider_id)
-        / _slug(model)
-        / f"{_slug(subject)}.png"
+        / slug(provider_id)
+        / slug(model)
+        / f"{slug(subject)}.png"
     )
 
 

@@ -5,11 +5,11 @@ from colouring_factory.prompts import (
     CAST_FOREGROUND_RULE,
     DETAIL_LEVELS,
     DROPPED_PICTURE_RULE,
-    PORTRAIT_EXPRESSIONS,
-    POSE_FREEDOM_RULE,
     FACE_DETAIL_EXEMPTION,
     GENERIC_FACE_REFUSAL,
     NAMED_CHARACTER_RULE,
+    PORTRAIT_EXPRESSIONS,
+    POSE_FREEDOM_RULE,
     TOLD_APART_RULE,
     TOY_LIKENESS_RULE,
     build_caricature_prompt,
@@ -455,12 +455,12 @@ def test_the_face_exemption_still_covers_only_the_head() -> None:
 # A dropped picture is a character nobody saved: it supplies identity, the
 # typed words supply the scene. These tests pin the two things that make that
 # work — the model being told what the picture actually is, and the picture
-# being introduced in the same position app.py attaches it.
+# being introduced in the same position plan_drawing attaches it.
 
 
 def test_a_dropped_picture_is_introduced_last() -> None:
     """The ordinal words are the only thing binding a picture to what it
-    shows, so the order here and the order app.py attaches the bytes in have
+    shows, so the order here and the order plan_drawing attaches the bytes in have
     to agree. The cast's portraits go first, the dropped picture after them."""
 
     prompt = build_character_scene_prompt(

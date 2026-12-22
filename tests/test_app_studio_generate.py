@@ -3,8 +3,6 @@ of Step 1, inside `generation_form`).
 
 Every other paid control was guarded against a queued double-click landing
 while its own previous press was still blocked in a network call — this one
-sits in top-level script code, not a function, and was left as a named
-follow-up (see docs/retros and the stop-a-drawing-in-progress report). It
 spends money exactly as the others do, so it needs the same guard.
 """
 
@@ -96,6 +94,24 @@ def test_a_successful_draw_leaves_the_button_pressable_again(monkeypatch) -> Non
     assert not at.exception
     assert at.session_state["busy_studio_generate"] is False
     assert st_success_shown(at)
+
+
+def test_asking_again_for_the_same_idea_uses_a_new_seed(monkeypatch) -> None:
+    # Recraft is the only provider given a seed. Held still, it returned the
+    # identical set of pictures however often the same idea was submitted.
+    seeds: list[int] = []
+
+    def noting_generate(**kwargs):
+        seeds.append(kwargs["random_seed"])
+        return [_fake_artwork()]
+
+    monkeypatch.setattr(generators, "generate_with_provider", noting_generate)
+    monkeypatch.setattr(variations, "build_variation_briefs", lambda *a, **k: ["b"])
+
+    at = _fill_and_submit(_studio())
+    _fill_and_submit(at)
+
+    assert len(set(seeds)) == 2
 
 
 def st_success_shown(at: AppTest) -> bool:

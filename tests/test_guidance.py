@@ -22,17 +22,12 @@ def _codes_raised_in(module) -> set[str]:
 
 
 def _every_raisable_code() -> set[str]:
-    """Every error code raised anywhere in the project.
+    """Every error code raised anywhere in the project."""
 
-    Reading the files as text rather than importing them keeps app.py out of
-    the import path: importing it runs the Streamlit script.
-    """
-
-    paths = sorted((PROJECT_ROOT / "colouring_factory").glob("*.py"))
-    paths.append(PROJECT_ROOT / "app.py")
     codes: set[str] = set()
-    for path in paths:
-        codes |= _codes_raised_in_source(path.read_text(encoding="utf-8"))
+    for folder in ("colouring_factory", "interface"):
+        for path in (PROJECT_ROOT / folder).glob("*.py"):
+            codes |= _codes_raised_in_source(path.read_text(encoding="utf-8"))
     return codes
 
 
@@ -56,7 +51,7 @@ def test_every_module_that_raises_a_code_is_scanned() -> None:
     """
 
     scanned = _every_raisable_code()
-    # app.py raises billing, missing_prompt and missing_key and was never scanned.
+    # The interface raises these itself.
     assert {"billing", "missing_prompt", "missing_key"} <= scanned
     missing = sorted(code for code in scanned if code not in GUIDANCE_CODES)
     assert not missing, f"no guidance for: {missing}"

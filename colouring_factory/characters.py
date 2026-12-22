@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from PIL import Image, UnidentifiedImageError
 
@@ -427,7 +427,7 @@ def _mtime_ns(path: Path) -> int:
 def characters_signature() -> tuple[tuple[str, int, int], ...]:
     """A cheap fingerprint of the whole store's current state.
 
-    app.py reruns whichever screen lists or thumbnails characters on every
+    Streamlit reruns whichever screen lists or thumbnails characters on every
     interaction anywhere on it — Streamlit's own model, not a bug in this
     feature — so caching those reads (a full JSON parse and, for a
     thumbnail, a full PNG decode, per character) needs a way to know when to
@@ -547,9 +547,23 @@ def delete_character(character_id: str) -> None:
         shutil.rmtree(folder)
 
 
+class CastMember(NamedTuple):
+    """Somebody in a scene, as the drawing instructions need them."""
+
+    id: str
+    name: str
+    kind: str
+    brief: str
+    appearance: str
+
+    @property
+    def introduction(self) -> tuple[str, str, str, str]:
+        return self.name, self.kind, self.brief, self.appearance
+
+
 def resolve_cast(
     character_ids: Sequence[str], characters: Sequence[Character]
-) -> list[tuple[str, str, str, str, str]]:
+) -> list[CastMember]:
     """Character ids resolved against who is actually still saved.
 
     Read-through, the same discipline quick_drawing_options applies to the
@@ -561,12 +575,12 @@ def resolve_cast(
 
     by_id = {character.id: character for character in characters}
     return [
-        (
-            character.id,
-            character.name,
-            character.kind,
-            character_brief(character),
-            character.appearance,
+        CastMember(
+            id=character.id,
+            name=character.name,
+            kind=character.kind,
+            brief=character_brief(character),
+            appearance=character.appearance,
         )
         for character_id in character_ids
         if (character := by_id.get(character_id)) is not None

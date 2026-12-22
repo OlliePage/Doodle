@@ -1,0 +1,59 @@
+.wait-hist{width:100%;max-width:520px;margin:1.15rem auto .2rem}
+.wait-hist__bars{display:flex;align-items:flex-end;gap:4px;height:104px;padding-top:6px}
+.wait-hist__bars i{
+  flex:1 1 0;min-width:0;min-height:10px;
+  border-radius:10px 10px 4px 4px;
+  background:#fff;border:2.5px solid #e6e9ee;
+  display:block;box-sizing:border-box;
+  animation:wait-fill-__I__ __STEP__s ease-out forwards;
+  animation-delay:calc(var(--i) * __STEP__s);
+}
+@keyframes wait-fill-__I__{
+  0%{background:#fff;border-color:#e6e9ee;transform:translateY(0)}
+  8%{background:var(--c);border-color:var(--c);transform:translateY(-6px)}
+  56%{background:var(--c);border-color:var(--c);transform:translateY(-6px)}
+  100%{background:var(--c);border-color:var(--c);transform:translateY(0)}
+}
+.wait-hist__bars i:nth-child(6n+1){--c:#4f46e5}
+.wait-hist__bars i:nth-child(6n+2){--c:#f45b69}
+.wait-hist__bars i:nth-child(6n+3){--c:#f5a623}
+.wait-hist__bars i:nth-child(6n+4){--c:#16a085}
+.wait-hist__bars i:nth-child(6n+5){--c:#8b5cf6}
+.wait-hist__bars i:nth-child(6n){--c:#0ea5e9}
+.wait-hist__rail{position:relative;height:20px;margin-top:4px}
+.wait-hist__spark{
+  position:absolute;top:0;left:0;width:calc((100% + 4px)/18);
+  text-align:center;line-height:1;font-family:Georgia,serif;
+  font-size:1.15rem;color:#f5a623;
+  animation:wait-spark-__I__ __AXIS__s steps(18,end) forwards;
+}
+@keyframes wait-spark-__I__{to{transform:translateX(1800%)}}
+.wait-hist__axis{display:flex;font-size:.72rem;color:#a9adb5;margin-top:-4px}
+.wait-hist__axis span{flex:1;text-align:center}
+.wait-hist__axis span:first-child{text-align:left}
+.wait-hist__axis span:last-child{text-align:right}
+.wait-hist__cap{
+  font-size:.82rem;color:#8a8e94;margin:.55rem auto 0;
+  max-width:420px;line-height:1.45;
+}
+/* Opening from no height at all, so a note that has not fired yet leaves no
+   reserved gap under the chart waiting to be filled. */
+.wait-note{
+  opacity:0;max-height:0;overflow:hidden;
+  color:#8a4a3f;font-size:.86rem;max-width:440px;margin:0 auto;line-height:1.45;
+  animation:wait-note-__I__ .45s ease forwards;
+}
+@keyframes wait-note-__I__{
+  from{opacity:0;max-height:0}
+  to{opacity:1;max-height:7rem}
+}
+.wait-note--slow{animation-delay:__SLOWEST__s}
+.wait-note--stuck{animation-delay:240s}
+/* The marching is information rather than decoration, so it keeps going for
+   a reader who asks for less motion; only the bounce is dropped. */
+@media (prefers-reduced-motion: reduce){
+  @keyframes wait-fill-__I__{
+    0%{background:#fff;border-color:#e6e9ee}
+    8%,100%{background:var(--c);border-color:var(--c)}
+  }
+}

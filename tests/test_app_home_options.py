@@ -14,8 +14,6 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from tests.homepage_shape import buttons_in_popovers
-
 from colouring_factory import generators, variations
 from colouring_factory.models import GeneratedArtwork
 from colouring_factory.storage import (
@@ -23,6 +21,7 @@ from colouring_factory.storage import (
     quick_drawing_options,
     record_doodle,
 )
+from tests.homepage_shape import buttons_in_popovers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 APP = str(PROJECT_ROOT / "app.py")

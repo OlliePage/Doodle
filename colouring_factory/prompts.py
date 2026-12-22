@@ -1034,7 +1034,7 @@ def build_character_scene_prompt(
     a picture was dropped it holds that picture's description, which may be an
     empty string if the one vision call it takes failed. A dropped picture is
     always the last one attached, after every character's portrait, so its
-    ordinal here has to match the order app.py builds the reference tuple in.
+    ordinal here has to match the order cast_likenesses builds the reference tuple in.
     Either a cast or a dropped picture is enough on its own.
     """
 
@@ -1049,7 +1049,7 @@ def build_character_scene_prompt(
     level = DETAIL_LEVELS.get(age_profile, DETAIL_LEVELS[DEFAULT_LEVEL])
     target_rule = TARGET_RULES.get(target, TARGET_RULES["Flexible"])
 
-    # One picture per character, in the order app.py attaches them, and the
+    # One picture per character, in the order cast_likenesses attaches them, and the
     # ordinal is the only thing telling the model which face belongs to which
     # name.
     introductions = []
@@ -1084,7 +1084,7 @@ def build_character_scene_prompt(
             line += f" {appearance.strip()}"
         introductions.append(line)
 
-    # Always last, matching the order app.py attaches the pictures: every
+    # Always last, matching the order plan_drawing attaches the pictures: every
     # character's portrait first, the dropped picture after them. The ordinal
     # words are the only thing binding a picture to what it shows, so the two
     # orders cannot be allowed to drift apart.

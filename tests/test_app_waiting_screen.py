@@ -14,6 +14,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import generators, timings, variations
+from colouring_factory.generators import GeneratorError
 from colouring_factory.storage import load_settings, save_settings
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
@@ -162,15 +163,30 @@ def test_the_slow_note_opens_at_the_slowest_drawing_on_record(monkeypatch) -> No
 def test_the_four_minute_note_states_what_the_drawing_code_will_really_do(
     monkeypatch,
 ) -> None:
-    """Four minutes and three attempts are not a guess: generators.py builds
-    its client with timeout=240.0 and max_retries=2. If either changes, this
-    sentence becomes a lie told to a waiting parent."""
+    """If how long Doodle waits changes, this sentence becomes a lie told to a
+    waiting parent."""
 
-    source = (
-        Path(__file__).resolve().parent.parent / "colouring_factory" / "generators.py"
-    ).read_text()
-    assert "timeout=240.0" in source
-    assert "max_retries=2" in source
+    import openai
+
+    asked_for = {}
+
+    class Client:
+        def __init__(self, **settings):
+            asked_for.update(settings)
+            raise RuntimeError("far enough")
+
+    monkeypatch.setattr(openai, "OpenAI", Client)
+    with pytest.raises(GeneratorError):
+        generators.generate_with_provider(
+            provider_id="openai",
+            api_key="sk-test",
+            prompts=["a cat"],
+            model="gpt-image-2",
+            size="1024x1536",
+            quality="medium",
+        )
+    assert asked_for["timeout"] == 4 * 60
+    assert asked_for["max_retries"] == 3 - 1
 
     _record(5)
     at = _frozen(monkeypatch)

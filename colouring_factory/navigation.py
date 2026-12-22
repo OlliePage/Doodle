@@ -1,7 +1,7 @@
 """The trail behind Back, Forward and the browser's own history buttons.
 
 Pure logic, no Streamlit: kept testable as ordinary Python and driven by
-``app.py``. See the "Navigation" section of
+``interface/navigation.py``. See the "Navigation" section of
 ``docs/superpowers/specs/2026-09-12-history-favourites-navigation-design.md``
 for the model this encodes.
 """

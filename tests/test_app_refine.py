@@ -13,6 +13,7 @@ from streamlit.testing.v1 import AppTest
 
 from colouring_factory import history
 from colouring_factory.models import GeneratedArtwork
+from interface.screens import SCREENS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 APP = str(PROJECT_ROOT / "app.py")
@@ -328,7 +329,7 @@ def test_a_demo_doodle_starts_its_own_version_chain() -> None:
 def test_the_result_screen_survives_unprepared_outputs() -> None:
     """Reaching the result screen without preparing outputs must not crash.
 
-    _render_first_result hands quick_processed straight to sha256, so a None
+    render_result hands quick_processed straight to sha256, so a None
     raises TypeError and the whole page dies rather than showing anything.
     """
 
@@ -351,26 +352,8 @@ BRAND_WITHOUT_A_ROUTE = {
 }
 
 
-def _screens_that_draw_the_wordmark() -> list[str]:
-    """Read them out of the source rather than listing them by hand.
-
-    The earlier version of this test named two screens, so the saved doodles
-    screen and the connection screen each shipped a wordmark that did nothing
-    when pressed, and no test noticed. Anything calling _render_brand_home or
-    _render_top_bar is checked now, and a new screen joins automatically.
-    """
-
-    source = Path(APP).read_text()
-    where = set()
-    for call in ("_render_brand_home(", "_render_top_bar(where="):
-        for fragment in source.split(call)[1:]:
-            argument = fragment.split(")")[0].split(",")[0].strip()
-            if argument.startswith(("'", '"')):
-                where.add(argument.strip("'\""))
-    return sorted(where)
-
-
-def test_the_wordmark_goes_home_from_every_screen_that_carries_it() -> None:
+@pytest.mark.parametrize("screen", sorted(set(SCREENS) - set(BRAND_WITHOUT_A_ROUTE)))
+def test_the_wordmark_goes_home_from_every_other_screen(screen) -> None:
     """The logo in the corner is a route, not decoration.
 
     Every app with a wordmark in the top-left has taught people that pressing
@@ -380,32 +363,24 @@ def test_the_wordmark_goes_home_from_every_screen_that_carries_it() -> None:
     invisible button could sit there dead and nobody would know.
     """
 
-    screens = _screens_that_draw_the_wordmark()
-    assert len(screens) >= 5, f"only found {screens}; the scan has stopped working"
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.session_state["screen"] = screen
+    at.session_state["current_raw"] = ARTWORK
+    at.session_state["current_title"] = "A blue dinosaur"
+    at.session_state["current_metadata"] = {"source": "test"}
+    at.session_state["quick_processed"] = ARTWORK
+    at.session_state["quick_pdf"] = b"%PDF-1.4 test"
+    at.run()
 
-    for screen in screens:
-        if screen in BRAND_WITHOUT_A_ROUTE:
-            continue
-        at = AppTest.from_file(APP, default_timeout=120)
-        at.session_state["screen"] = "library" if screen == "library" else screen
-        at.session_state["current_raw"] = ARTWORK
-        at.session_state["current_title"] = "A blue dinosaur"
-        at.session_state["current_metadata"] = {"source": "test"}
-        at.session_state["quick_processed"] = ARTWORK
-        at.session_state["quick_pdf"] = b"%PDF-1.4 test"
-        at.run()
+    brand = [
+        button for button in at.button if button.label == "Doodle, back to the homepage"
+    ]
+    assert brand, f"the wordmark on the {screen} screen does nothing"
 
-        brand = [
-            button
-            for button in at.button
-            if button.label == "Doodle, back to the homepage"
-        ]
-        assert brand, f"the wordmark on the {screen} screen does nothing"
+    brand[0].click().run()
 
-        brand[0].click().run()
-
-        assert not at.exception, f"{screen}: {[str(e.value) for e in at.exception]}"
-        assert at.session_state["screen"] == "home", (
-            f"the wordmark did not go home from the {screen} screen"
-        )
-        assert at.session_state["current_raw"] is None
+    assert not at.exception, f"{screen}: {[str(e.value) for e in at.exception]}"
+    assert at.session_state["screen"] == "home", (
+        f"the wordmark did not go home from the {screen} screen"
+    )
+    assert at.session_state["current_raw"] is None

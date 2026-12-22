@@ -15,6 +15,7 @@ from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from colouring_factory import appearance, faces, generators, photo_check, variations
+from colouring_factory.appearance import InTheWay
 from colouring_factory.characters import (
     list_characters,
     load_character_faces,
@@ -25,7 +26,6 @@ from colouring_factory.characters import (
     update_character,
     update_character_portrait,
 )
-from colouring_factory.appearance import InTheWay
 from colouring_factory.faces import Face
 from colouring_factory.generators import GeneratorError
 from colouring_factory.models import GeneratedArtwork

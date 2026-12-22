@@ -8,7 +8,8 @@ from typing import Protocol, Sequence
 
 import pymupdf
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape as sideways
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import landscape as sideways
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont

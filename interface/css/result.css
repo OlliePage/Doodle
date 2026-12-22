@@ -1,0 +1,7 @@
+[data-testid="stHeader"], [data-testid="stToolbar"],
+[data-testid="stSidebar"], [data-testid="collapsedControl"] {display:none!important;}
+.block-container,[data-testid="stMainBlockContainer"] {max-width:__WIDTH__!important;padding:2.5rem 1.15rem 4rem!important;overflow:visible!important;}
+.happy-title{text-align:center;font-size:1.1rem;font-weight:720;color:#34373b;margin:.5rem 0 .15rem;}
+.happy-idea{text-align:center;font-size:.94rem;color:#777b81;margin:0 0 1.15rem;}
+[data-testid="stImage"] img{border:1px solid #e5e7eb;border-radius:1rem;background:#fff;box-shadow:0 10px 30px rgba(20,20,20,.06);}
+[data-testid="stForm"] [data-testid="InputInstructions"] {display:none!important;}

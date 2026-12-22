@@ -46,7 +46,7 @@ def isolated(monkeypatch, tmp_path):
 
 
 def _content_key(image_bytes: bytes) -> str:
-    """Mirrors app.py's private _colour_key: sha256 hex of the picture."""
+    """Mirrors colour_key: sha256 hex of the picture."""
 
     return hashlib.sha256(image_bytes).hexdigest()
 
@@ -173,7 +173,7 @@ def test_the_redraw_adopts_the_new_picture_as_the_doodle(monkeypatch) -> None:
     new_key = _content_key(at.session_state["quick_processed"])
     assert new_key in at.session_state["badge_previews"]
     # A redraw starts a fresh doodle rather than appending to the picture it
-    # replaced, the same rule _adopt_artwork already applies everywhere else.
+    # replaced, the same rule adopt_artwork already applies everywhere else.
     assert len(at.session_state["doodle_versions"]) == 1
     assert at.session_state["candidates"] == []
 
@@ -184,7 +184,7 @@ def test_a_chosen_cast_keeps_their_likeness_on_the_badge(monkeypatch) -> None:
     portraits, not the ordinary colouring prompt.
 
     The doodle on screen is recorded as having been drawn with Ida, the way
-    _quick_generate actually records it, rather than relied on by ticking
+    finish_drawing actually records it, rather than relied on by ticking
     her live on the result screen — see the next test for why that
     distinction matters.
     """
@@ -258,7 +258,7 @@ def test_the_badge_redraw_sends_the_same_reference_the_scene_did(monkeypatch) ->
 def test_pressing_the_badge_redraw_twice_keeps_the_cast_on_the_second_press(
     monkeypatch,
 ) -> None:
-    """FB-04: _adopt_artwork used to overwrite current_metadata["generation"]
+    """FB-04: adopt_artwork used to overwrite current_metadata["generation"]
     wholesale with the fresh artwork's own metadata, which carries no
     "characters" key. The first press of "Draw it for a badge" read the
     recorded cast correctly and then destroyed it in the act of adopting its
@@ -359,7 +359,7 @@ def test_redrawing_a_character_portrait_for_a_badge_keeps_the_character(
 def test_ticking_a_character_now_does_not_put_them_in_a_picture_drawn_without_them(
     monkeypatch,
 ) -> None:
-    """IMPORTANT: app.py:2040 used to read the live tick list at redraw
+    """The redraw used to read the live tick list at redraw
     time, so the badge strip under a picture drawn with no cast at all — a
     built-in sample among them — would still draw whoever happened to be
     ticked when the button was pressed. That is one paid drawing spent
@@ -413,7 +413,7 @@ def test_the_badge_is_actually_58_mm_not_just_captioned_as_one() -> None:
 
     render_badge_preview sizes its page to the cut diameter plus a fixed
     4 mm margin on each side plus a 0.1 mm fit allowance, then rasters it at
-    200 dpi (app.py's default): a real, independent check on the number
+    200 dpi (the preview's default): a real, independent check on the number
     baked into the preview's own pixels.
     """
 
@@ -492,7 +492,7 @@ def test_a_new_doodle_shows_no_badge_strip() -> None:
 def test_a_change_moves_the_picture_and_its_badge(monkeypatch) -> None:
     """ "Change it" must move the picture on screen, and the badge with it.
 
-    _render_refine_controls used to call _set_current_artwork and nothing
+    render_refine_controls used to call set_current_artwork and nothing
     else, so quick_processed (what the result screen and the badge strip
     both read) never moved: the picture on screen looked untouched and any
     badge below it kept showing the rejected original.
@@ -533,8 +533,8 @@ def test_a_change_moves_the_picture_and_its_badge(monkeypatch) -> None:
 def test_going_back_moves_the_picture_and_its_badge() -> None:
     """ "Go back to this" must move the picture on screen, and the badge with it.
 
-    The button set current_version and called _set_current_artwork but never
-    _prepare_quick_outputs, so quick_processed (what the result screen and the
+    The button set current_version and called set_current_artwork but never
+    prepare_outputs, so quick_processed (what the result screen and the
     badge strip both read) stayed on the version the user had just left: the
     picture on screen looked untouched by the click.
     """
@@ -653,6 +653,10 @@ def test_the_badge_section_is_collapsed_and_sits_below_changing_the_picture() ->
     a parent reaches for next off a laptop display."""
 
     at = _result_screen()
+    at.session_state["doodle_versions"] = history.start(
+        GeneratedArtwork(image_bytes=ARTWORK, prompt="", provider="test", model="")
+    )
+    at.run()
     assert not at.exception
 
     labels = [expander.label for expander in at.get("expander")]
@@ -661,11 +665,11 @@ def test_the_badge_section_is_collapsed_and_sits_below_changing_the_picture() ->
     badge = next(e for e in at.get("expander") if e.label == "Your badge")
     assert not badge.proto.expanded, "the badge section opens by default"
 
-    source = (Path(__file__).resolve().parents[1] / "app.py").read_text(
-        encoding="utf-8"
+    on_page = list(at.main)
+    change_at = next(
+        place
+        for place, node in enumerate(on_page)
+        if getattr(node, "label", "") == "Make a change"
     )
-    # rindex on both: each name appears first as its own def, and it is the
-    # call sites on the result screen whose order matters.
-    change_at = source.rindex('_render_refine_controls(key_prefix="result")')
-    badge_at = source.rindex("_render_badge_strip()")
+    badge_at = on_page.index(badge)
     assert change_at < badge_at, "the badge section still renders above the change box"

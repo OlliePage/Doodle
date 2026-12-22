@@ -230,6 +230,12 @@ def save_settings(settings: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
+def change_settings(changes: dict[str, Any]) -> None:
+    """Save these settings and leave every other one as it is."""
+
+    save_settings({**load_settings(), **changes})
+
+
 # The homepage asks these three questions before it draws, and remembers the
 # answers, because a parent drawing for the same two children wants the same
 # answers every time. Read through here so a settings file written by an older

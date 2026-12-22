@@ -340,7 +340,7 @@ def test_drawing_the_idea_again_after_opening_a_portrait_does_not_trap_on_connec
     """FB-01: the result screen's leftmost button, "Draw this idea again",
     always reads generation_idea. A portrait opened as a doodle has no scene
     idea behind it, so if that route ever left the key unset the button
-    would raise missing_prompt — which _render_generating_screen then
+    would raise missing_prompt — which render_waiting then
     misrouted to the Connect screen: a screen that simultaneously said
     OpenAI was already connected and that a description was needed, with
     two of its three buttons looping back to themselves and Back escaping
@@ -461,7 +461,7 @@ def test_a_declined_photograph_is_explained_as_a_picture_problem(monkeypatch) ->
         raise AssertionError("Draw them button not found")
 
     assert not at.exception
-    # _show_guidance splits the message across st.error (title + detail) and,
+    # show_guidance splits the message across st.error (title + detail) and,
     # inside its own container, st.markdown (the fix) and st.caption (the
     # control) — the wrong-screen advice this guards against lives in the
     # latter two, not in the error line itself.
@@ -1163,7 +1163,7 @@ def test_the_picker_label_is_a_count_never_a_list_of_names() -> None:
 
 
 def test_two_characters_sharing_a_name_can_both_be_ticked_independently() -> None:
-    """app.py:922 used to key each tick box by the character's *name*, so a
+    """The picker used to key each tick box by the character's *name*, so a
     girl called Ida and her teddy also called Ida collided in a duplicate
     Streamlit widget key. That raised inside the settings line, so the
     homepage rendered nothing below it, with no recovery short of deleting a
@@ -1232,7 +1232,7 @@ def test_two_characters_sharing_a_name_are_both_named_when_drawing(
 
 
 def test_deleting_a_character_clears_their_tick() -> None:
-    """app.py:1201-1204 filtered chosen_characters against character ids
+    """The picker filtered chosen_characters against character ids
     while the selection stored names, so the filter was a no-op: delete
     someone, save a different character with the same name later, and they
     came back silently pre-ticked. Storing ids throughout is what makes this
@@ -1275,7 +1275,7 @@ def test_the_picker_carries_no_more_weight_than_its_siblings_on_the_line() -> No
 
 def test_the_picker_is_offered_even_with_no_characters_saved() -> None:
     """Unlike Saved doodles (n) in the corner, this control must not wait
-    until it has something to show: hiding it behind `if cast:` (app.py:906)
+    until it has something to show: hiding it behind `if cast:`
     left no route anywhere on a clean install that reached the characters
     screen, so a parent could never add their first character."""
 
@@ -1831,7 +1831,7 @@ def test_redrawing_a_portrait_is_disabled_when_the_provider_cannot_use_reference
 def test_the_character_list_is_not_re_read_from_disk_on_every_rerun(
     monkeypatch,
 ) -> None:
-    """FB-19/ARCH-02: every other disk-heavy read in app.py is cached; this
+    """FB-19/ARCH-02: every other disk-heavy read in the interface is cached; this
     one re-parsed every character's JSON (and, through the portrait
     thumbnail, re-decoded every PNG) on every single interaction anywhere on
     the screen, whether or not it had anything to do with the cast."""

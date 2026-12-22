@@ -305,7 +305,7 @@ def test_the_stop_button_is_genuinely_on_the_drawing_screen(monkeypatch) -> None
 
 def test_the_homepage_settings_row_is_hidden_on_the_drawing_screen(monkeypatch) -> None:
     """The settings line answers questions this screen has already moved
-    past. It is never rendered here (_render_home_options is only called
+    past. It is never rendered here (render_home_options is only called
     from the homepage), but while a picture is drawn the previous frame's
     copy of it used to linger on screen, un-truncated only by CSS rules
     that live on the homepage and are not carried over here. The fix hides
