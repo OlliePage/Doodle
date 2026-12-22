@@ -21,38 +21,32 @@ def _art(tag: str) -> GeneratedArtwork:
     )
 
 
-def test_a_finished_pair_splits_into_one_child_sheet_and_one_grown_up_sheet() -> None:
-    child, grown_up = _art("child"), _art("grown-up")
-    for_children, pair = split_pairing_results(
-        [child, grown_up], pairing=True, total_jobs=2
-    )
-    assert for_children == [child]
-    assert pair is grown_up
+def _sheets(scenes) -> list[tuple[str, bytes | None]]:
+    return [(scene.prompt, scene.grown_up) for scene in scenes]
 
 
-def test_stopping_after_only_the_childs_half_of_a_pair_has_no_grown_up_sheet() -> None:
-    """Pairing draws exactly two pictures, the second at grown-up detail. If
-    the parent stops after only the first has been drawn, there is no
-    grown-up sheet to attach — attaching one anyway would print a page
-    nobody asked to see next to a caption claiming Doodle drew it."""
+def test_each_scene_is_given_the_grown_up_sheet_drawn_after_it() -> None:
+    drawn = [_art("one"), _art("one big"), _art("two"), _art("two big")]
+    assert _sheets(split_pairing_results(drawn, pairing=True)) == [
+        ("one", b"one big"),
+        ("two", b"two big"),
+    ]
 
-    child = _art("child")
-    for_children, pair = split_pairing_results([child], pairing=True, total_jobs=2)
-    assert for_children == [child]
-    assert pair is None
+
+def test_a_scene_stopped_before_its_grown_up_sheet_has_none() -> None:
+    """Attaching another scene's sheet instead would print a page that does
+    not match, beside a caption claiming it does."""
+
+    drawn = [_art("one"), _art("one big"), _art("two")]
+    assert _sheets(split_pairing_results(drawn, pairing=True)) == [
+        ("one", b"one big"),
+        ("two", None),
+    ]
 
 
 def test_an_ordinary_batch_of_alternatives_has_no_grown_up_sheet() -> None:
     pictures = [_art("one"), _art("two"), _art("three")]
-    for_children, pair = split_pairing_results(pictures, pairing=False, total_jobs=4)
-    assert for_children == pictures
-    assert pair is None
-
-
-def test_nothing_drawn_yet_splits_into_nothing() -> None:
-    for_children, pair = split_pairing_results([], pairing=True, total_jobs=2)
-    assert for_children == []
-    assert pair is None
+    assert split_pairing_results(pictures, pairing=False) == pictures
 
 
 def test_axis_briefs_returns_the_requested_count() -> None:

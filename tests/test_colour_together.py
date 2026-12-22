@@ -218,14 +218,6 @@ def test_the_childrens_sheet_is_the_one_everything_else_acts_on(drawn) -> None:
     assert not _has_button(at, "use this one")
 
 
-def test_a_pair_costs_two_pictures_whatever_the_alternatives_say(drawn) -> None:
-    at = _draw(pair=True, alternatives=4)
-
-    assert len(drawn) == 2
-    assert at.session_state["candidates"] == []
-    assert not at.exception
-
-
 def test_without_the_tick_nothing_changes(drawn) -> None:
     at = _draw(pair=False)
 

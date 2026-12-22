@@ -2673,6 +2673,60 @@ def _render_doodle_with_colours(
     st.rerun()
 
 
+def _scenes_with_grown_up_versions() -> list[GeneratedArtwork]:
+    """Every scene just drawn, when there are several and each was to have a
+    grown-up version. Those are laid out as scenes rather than alternatives."""
+
+    candidates = st.session_state.get("candidates") or []
+    paired = any(scene.grown_up for scene in candidates)
+    return candidates if len(candidates) > 1 and paired else []
+
+
+def _use_candidate(candidate: GeneratedArtwork) -> None:
+    _adopt_artwork(
+        candidate,
+        st.session_state.current_metadata.get("concept", "Doodle"),
+        characters=candidate.metadata.get("characters", []),
+    )
+    # Its own grown-up sheet or none, never the one from the scene before.
+    st.session_state.pair_raw = candidate.grown_up
+    _prepare_quick_outputs()
+    _prepare_pair_outputs()
+
+
+def _render_scenes(scenes: list[GeneratedArtwork]) -> None:
+    """Every scene, each beside its own grown-up version.
+
+    Above the open scene rather than below it. Underneath, three scenes looked
+    like one with some leftovers at the bottom of the page.
+    """
+
+    st.caption(
+        "Each scene has a page for the children and a grown-up version of it. "
+        "Open a scene to print it, colour it in or change it. History keeps the "
+        "scenes you open."
+    )
+    for index, (column, scene) in enumerate(zip(st.columns(len(scenes)), scenes)):
+        with column.container(border=True):
+            st.markdown(f"**Scene {index + 1}**")
+            theirs, yours = st.columns(2)
+            theirs.image(scene.image_bytes, caption="Theirs", width="stretch")
+            if scene.grown_up:
+                yours.image(scene.grown_up, caption="Yours", width="stretch")
+            else:
+                yours.caption("The grown-up version was not drawn.")
+            is_open = scene.image_bytes == st.session_state.get("current_raw")
+            st.button(
+                "Open below" if is_open else "Open this scene",
+                key=f"quick_candidate_{index}",
+                width="stretch",
+                disabled=is_open,
+                on_click=_use_candidate,
+                args=(scene,),
+            )
+    _render_how_these_differ(scenes, "Scene")
+
+
 def _render_alternatives_picker() -> None:
     """The other readings of the same idea, when more than one was drawn."""
 
@@ -2692,20 +2746,16 @@ def _render_alternatives_picker() -> None:
                 width="stretch",
                 disabled=chosen,
             ):
-                _adopt_artwork(
-                    candidate,
-                    st.session_state.current_metadata.get("concept", "Doodle"),
-                    characters=candidate.metadata.get("characters", []),
-                )
-                _prepare_quick_outputs()
-                # The grown-up sheet stays on screen beside whichever reading
-                # is tapped, so it goes into that reading's History entry too.
-                _prepare_pair_outputs()
+                _use_candidate(candidate)
                 st.rerun()
 
+    _render_how_these_differ(candidates, "Picture")
+
+
+def _render_how_these_differ(candidates: list[GeneratedArtwork], called: str) -> None:
     with st.expander("How these differ"):
         for index, candidate in enumerate(candidates, start=1):
-            st.markdown(f"**Picture {index}**")
+            st.markdown(f"**{called} {index}**")
             st.caption(
                 candidate.metadata.get("brief") or "Drawn from the idea as written."
             )
@@ -2844,7 +2894,8 @@ def _render_home_options() -> None:
     plural = "" if int(shown_alternatives) == 1 else "s"
 
     pairing = bool(st.session_state.get("home_pair_grown_up", options["pair_grown_up"]))
-    pairing = pairing and shown_age != GROWN_UP_LEVEL
+    can_pair = get_provider(_active_provider_id()).max_reference_images >= 1
+    pairing = pairing and can_pair and shown_age != GROWN_UP_LEVEL
     age_label = f"{shown_age} + grown-up" if pairing else str(shown_age)
 
     # Read-through against the current cast, the same discipline
@@ -2861,13 +2912,25 @@ def _render_home_options() -> None:
         vertical_alignment="center",
         gap="small",
     ):
-        with st.popover(f"{shown_alternatives} picture{plural}", type="tertiary"):
+        # The count that costs money is the one to show: each scene is drawn
+        # twice when a grown-up version is wanted too.
+        how_many = f"{shown_alternatives} picture{plural}"
+        if pairing:
+            how_many = (
+                f"{shown_alternatives} scene{plural}, "
+                f"{2 * int(shown_alternatives)} pictures"
+            )
+        with st.popover(how_many, type="tertiary"):
             alternatives = st.segmented_control(
                 "How many to draw",
                 list(QUICK_ALTERNATIVE_CHOICES),
                 default=options["alternatives"],
                 key="home_alternatives",
-                help="Each one is drawn separately, from its own reading of your idea, and costs one generation.",
+                help=(
+                    "Each one is drawn separately, from its own reading of your "
+                    "idea, and costs one generation, or two with a grown-up "
+                    "version."
+                ),
             )
         with st.popover(age_label, type="tertiary"):
             age_profile = st.segmented_control(
@@ -2879,16 +2942,15 @@ def _render_home_options() -> None:
             )
             # Offered only where it means something. Asking a grown-up sheet to
             # be paired with a grown-up sheet would draw the same thing twice.
-            if (age_profile or options["age_profile"]) != GROWN_UP_LEVEL:
+            if can_pair and (age_profile or options["age_profile"]) != GROWN_UP_LEVEL:
                 pair_grown_up = st.checkbox(
-                    "Also draw one for me, at grown-up detail",
+                    "Also draw a grown-up version of each scene",
                     value=options["pair_grown_up"],
                     key="home_pair_grown_up",
                     help=(
-                        "Draws your idea twice from one description of the scene: "
-                        "the sheet above for the children and an intricate one for "
-                        "you, so you can all colour the same picture. Two pictures, "
-                        "whatever How many to draw says."
+                        "Draws each scene twice: the sheet above for the children "
+                        "and an intricate one for you, so you can all colour the "
+                        "same picture. Three scenes make six pictures."
                     ),
                 )
             else:
@@ -3804,7 +3866,11 @@ def _open_character_portrait_as_doodle(character) -> None:
         concept,
         characters=[character.id],
     )
+    # Neither the scenes nor the grown-up sheet of whatever was drawn before.
+    st.session_state.candidates = []
+    st.session_state.pair_raw = None
     _prepare_quick_outputs()
+    _prepare_pair_outputs()
     st.session_state.screen = "result"
     st.rerun()
 
@@ -4854,18 +4920,30 @@ def _quick_generate_demo(idea: str) -> None:
     _prepare_pair_outputs()
 
 
+def _wants_grown_up_versions(options: dict) -> bool:
+    """Whether each scene is to be drawn a second time at grown-up detail.
+
+    That sheet is drawn from the children's one, so a provider that takes no
+    reference pictures cannot make it, whatever the saved setting says.
+    """
+
+    spec = get_provider(_active_provider_id())
+    return bool(options["pair_grown_up"]) and spec.max_reference_images >= 1
+
+
 def _quick_wanted_count() -> int:
     """How many pictures this batch will draw, before the plan exists.
 
-    Known from the settings alone: pairing always draws exactly two
-    (the children's sheet and the grown-up one), whatever the alternatives
-    count says, and otherwise it is that count directly. Used only to show
+    Known from the settings alone: the number of scenes, doubled when each
+    gets a grown-up version as well. Used only to show
     a true "drawing 1 of N" on the very first render, before
     _build_generation_plan has resolved the actual list of jobs.
     """
 
     options = quick_drawing_options(load_settings())
-    return 2 if options["pair_grown_up"] else int(options["alternatives"])
+    return int(options["alternatives"]) * (
+        2 if _wants_grown_up_versions(options) else 1
+    )
 
 
 def _clear_generation_plan() -> None:
@@ -4908,8 +4986,8 @@ def _build_generation_plan(idea: str) -> None:
 
     settings = load_settings()
     options = quick_drawing_options(settings)
-    pairing = bool(options["pair_grown_up"])
-    wanted = 1 if pairing else int(options["alternatives"])
+    pairing = _wants_grown_up_versions(options)
+    wanted = int(options["alternatives"])
 
     # The last chance to find out what a dropped picture shows. A parent who
     # drops one before connecting anything is sent from the homepage to the
@@ -4936,8 +5014,7 @@ def _build_generation_plan(idea: str) -> None:
             st.session_state.generation_idea = idea
 
     # One alternative needs no plan: the brief exists to pull several
-    # drawings of one idea apart from each other. A pair is the opposite
-    # errand, one scene drawn twice, so it never asks for briefs either.
+    # drawings of one idea apart from each other.
     briefs = [""]
     if wanted > 1:
         briefs = list(
@@ -4946,14 +5023,10 @@ def _build_generation_plan(idea: str) -> None:
             )
         )
 
-    levels = [str(options["age_profile"])] * len(briefs)
-    if pairing:
-        # The same words describe the scene both times, so the two sheets
-        # show the same picture and only the drawing rules differ. True
-        # whether or not a cast is chosen: pairing is one scene drawn at
-        # two detail levels, never two different scenes.
-        levels.append(GROWN_UP_LEVEL)
-        briefs.append(briefs[0])
+    # Each scene is drawn at every level here before the next is begun, so a
+    # batch stopped partway leaves whole scenes rather than three children's
+    # sheets and no grown-up one.
+    levels = [str(options["age_profile"])] + ([GROWN_UP_LEVEL] if pairing else [])
 
     chosen = _cast_for_drawing()
     dropped = _dropped_picture()
@@ -5070,7 +5143,8 @@ def _build_generation_plan(idea: str) -> None:
                 faces=face,
                 close_ups=close_up_counts,
             )
-            for level, brief, face in zip(levels, briefs, faces)
+            for brief, face in zip(briefs, faces)
+            for level in levels
         ]
     else:
         references = ()
@@ -5084,7 +5158,8 @@ def _build_generation_plan(idea: str) -> None:
                 extra_instructions="One clear subject or action, generous white space, no caption or text.",
                 variation_brief=brief,
             )
-            for level, brief in zip(levels, briefs)
+            for brief in briefs
+            for level in levels
         ]
 
     nonce = int(st.session_state.get("generation_nonce", 0))
@@ -5098,13 +5173,18 @@ def _build_generation_plan(idea: str) -> None:
             "level": level,
             "brief": brief,
             "faces": face,
-            # The pair's second sheet is appended last and is drawn from the
-            # first rather than from the same words again, so its prompt is
-            # built at drawing time when that first sheet exists.
-            "pair_partner": pairing and index == len(prompts) - 1,
+            # A scene's grown-up sheet is drawn from the children's one just
+            # before it rather than from the same words again, so its prompt
+            # is built at drawing time when that first sheet exists.
+            "pair_partner": pairing and level == GROWN_UP_LEVEL,
         }
-        for index, (prompt, level, brief, face) in enumerate(
-            zip(prompts, levels, briefs, faces)
+        for prompt, (brief, face, level) in zip(
+            prompts,
+            [
+                (brief, face, level)
+                for brief, face in zip(briefs, faces)
+                for level in levels
+            ],
         )
     ]
     st.session_state.generation_collected = []
@@ -5150,15 +5230,13 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
     if chosen_ids:
         quality = CAST_SCENE_QUALITY
 
-    # The pair's grown-up sheet is drawn FROM the children's one, which by now
-    # is the first thing in generation_collected. Drawn from the same words
+    # A grown-up sheet is drawn FROM the children's one of the same scene, which
+    # is the picture collected just before it. Drawn from the same words
     # instead, the two sheets simply diverge — reported 2026-08-31 as two
     # different pictures under a caption promising the same scene.
     pair_source = None
     if job.get("pair_partner"):
-        drawn = list(st.session_state.get("generation_collected") or [])
-        if drawn:
-            pair_source = drawn[0].image_bytes
+        pair_source = st.session_state.generation_collected[job_index - 1].image_bytes
 
     started = time.monotonic()
     if pair_source is not None:
@@ -5174,7 +5252,8 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
             provider_id=provider_id,
             api_key=api_key,
             prompt=build_paired_sheet_prompt(
-                _current_generation_idea(),
+                # The scene's own description, as the children's sheet had it.
+                job["brief"] or _current_generation_idea(),
                 [
                     (name, kind, marks, appearance)
                     for _, name, kind, marks, appearance in _recorded_or_chosen_cast()
@@ -5257,17 +5336,14 @@ def _finish_quick_generation() -> None:
 
     idea = str(st.session_state.get("generation_idea", ""))
     collected = list(st.session_state.get("generation_collected") or [])
-    jobs = st.session_state.get("generation_jobs") or []
     pairing = bool(st.session_state.get("generation_pairing"))
     chosen_ids = list(st.session_state.get("generation_chosen_ids") or [])
 
-    for_children, grown_up = split_pairing_results(
-        collected, pairing=pairing, total_jobs=len(jobs)
-    )
+    scenes = split_pairing_results(collected, pairing=pairing)
 
-    st.session_state.candidates = for_children if len(for_children) > 1 else []
-    _adopt_artwork(for_children[0], idea, characters=chosen_ids)
-    st.session_state.pair_raw = grown_up.image_bytes if grown_up else None
+    st.session_state.candidates = scenes if len(scenes) > 1 else []
+    _adopt_artwork(scenes[0], idea, characters=chosen_ids)
+    st.session_state.pair_raw = scenes[0].grown_up
 
     _clear_generation_plan()
     _prepare_quick_outputs()
@@ -5654,7 +5730,7 @@ def _keep_partial_batch_progress(message: str) -> bool:
 
     if not st.session_state.get("generation_collected"):
         return False
-    done = len(st.session_state.generation_collected)
+    done = sum(1 for sheet in st.session_state.generation_collected if sheet)
     total = len(st.session_state.get("generation_jobs") or [])
     st.session_state.generation_notice = (
         f"Doodle drew {done} of the {total} pictures you asked for; the "
@@ -5962,8 +6038,17 @@ def _render_generating_screen() -> None:
         jobs = st.session_state.get("generation_jobs") or []
         done = len(st.session_state.get("generation_collected") or [])
         total = len(jobs) if jobs else _quick_wanted_count()
+        now = min(done + 1, total)
+        progress = f"Drawing {now} of {total}"
+        if (
+            st.session_state.get("generation_pairing")
+            if jobs
+            else _wants_grown_up_versions(quick_drawing_options(load_settings()))
+        ):
+            whose = "the children’s page" if now % 2 else "its grown-up version"
+            progress += f": scene {(now + 1) // 2}, {whose}"
         st.markdown(
-            f'<div class="drawing-progress">Drawing {min(done + 1, total)} of {total}</div>',
+            f'<div class="drawing-progress">{progress}</div>',
             unsafe_allow_html=True,
         )
         # Held empty until the picture call is about to start. The chart's
@@ -6026,8 +6111,22 @@ def _render_generating_screen() -> None:
             # browser's clock rather than by Python, so it keeps ticking for
             # the whole blocked call. The screen rebuilds between pictures, so
             # it reads this picture rather than the batch.
-            with st.spinner("Drawing the lines…", show_time=True):
-                artwork = _draw_next_quick_picture(job_index)
+            try:
+                with st.spinner("Drawing the lines…", show_time=True):
+                    artwork = _draw_next_quick_picture(job_index)
+            except (GeneratorError, ValueError) as exc:
+                if not jobs[job_index].get("pair_partner"):
+                    raise
+                # Its scene is already drawn, and the scenes after it do not
+                # depend on it, so one refusal must not cost the rest.
+                artwork = None
+                model_watch.record_problem(
+                    "grown-up",
+                    f"The grown-up version of scene {job_index // 2 + 1} could not "
+                    "be drawn.",
+                    exc,
+                    _active_provider_id(),
+                )
             st.session_state.generation_collected = [
                 *st.session_state.generation_collected,
                 artwork,
@@ -6135,7 +6234,9 @@ def _render_first_result() -> None:
     # Wider only when there are two sheets to stand beside each other. A single
     # doodle reads better in a column narrow enough to take in at a glance;
     # a pair pinned to 800px was the long scroll being complained about.
-    result_width = "1360px" if st.session_state.get("pair_processed") else "800px"
+    scenes = _scenes_with_grown_up_versions()
+    wide = bool(scenes or st.session_state.get("pair_processed"))
+    result_width = "1360px" if wide else "800px"
     st.markdown(
         f"""
         <style>
@@ -6168,11 +6269,15 @@ def _render_first_result() -> None:
         st.error("That doodle is not ready yet. Draw it again.")
         return
 
-    st.markdown(
-        '<div class="happy-title">Your Doodle is ready</div>', unsafe_allow_html=True
-    )
+    ready = f"Your {len(scenes)} scenes are ready" if scenes else "Your Doodle is ready"
+    st.markdown(f'<div class="happy-title">{ready}</div>', unsafe_allow_html=True)
     safe_title = html.escape(str(st.session_state.get("current_title", "")))
     st.markdown(f'<div class="happy-idea">{safe_title}</div>', unsafe_allow_html=True)
+    if scenes:
+        _render_scenes(scenes)
+        for number, scene in enumerate(scenes, start=1):
+            if scene.image_bytes == st.session_state.get("current_raw"):
+                st.subheader(f"Scene {number}")
     # Side by side when there are two of them. One under the other made a pair
     # a long scroll, and the whole point of a pair is comparing them.
     pair_processed = st.session_state.get("pair_processed")
@@ -6197,7 +6302,8 @@ def _render_first_result() -> None:
     )
     if drawn_with:
         st.caption(drawn_with)
-    _render_alternatives_picker()
+    if not scenes:
+        _render_alternatives_picker()
 
     again_col, love_col, print_col, file_col = st.columns([1, 1, 1.2, 1.1])
     with again_col:

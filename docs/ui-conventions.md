@@ -162,11 +162,11 @@ still in the box. A request already sent to the drawing service finishes
 and is charged regardless of when Stop is pressed — the copy says so
 plainly rather than implying the picture in flight can be recalled.
 
-Pairing still draws exactly two pictures this way, and a scene starring
-saved characters still draws one at a time through its own call
-(refine_with_provider, carrying reference photographs) rather than
-generate_with_provider's — restructuring the loop changed nothing about
-either rule, only how many network calls happen inside one script run.
+A scene starring saved characters still draws one at a time through its own
+call (refine_with_provider, carrying reference photographs) rather than
+generate_with_provider's. With grown-up versions on, each scene and its
+grown-up version are drawn before the next scene is begun, so stopping
+partway leaves whole scenes.
 
 The built-in-sample path draws nothing and costs nothing, so it keeps its
 single blocking call and gains no Stop button: there would be nothing for
@@ -186,12 +186,16 @@ pattern is welcome all come from the chosen level. Every level still obeys the
 rules that make a sheet colourable, so a grown-up page is intricate but never
 shaded or filled.
 
-Ticking "Also draw one for me" draws the idea twice from one description of the
-scene, once for the children and once at grown-up detail, so a family colours
-the same picture at once. That is exactly two pictures whatever the number of
-alternatives says, because the pair is one scene rather than several readings
-of it. The children's sheet stays the doodle: changing, colouring and saving
-all act on it, and the grown-up sheet is a second thing to print.
+Ticking "Also draw a grown-up version of each scene" draws every scene twice,
+once for the children and once at grown-up detail, so a family colours the same
+picture at once. Three scenes make six pictures, and the homepage says so. Until
+21 December 2026 the tick overruled the number asked for and drew one scene;
+Ollie asked for three stable scenes with a grown-up version of each and got one.
+
+With several scenes, the result screen shows them all first, each children's
+sheet beside its grown-up version, and the open one large underneath. The
+children's sheet stays the doodle: changing, colouring and saving all act on it,
+and the grown-up sheet is a second thing to print.
 
 The grown-up sheet is cleaned more gently than the children's. The despeckle
 pass that removes stray pixels from a bold drawing eats fine pattern work, and
