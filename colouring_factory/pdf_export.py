@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from typing import NamedTuple
 
 from PIL import Image
 from reportlab.lib import colors
@@ -11,10 +12,39 @@ from reportlab.pdfgen import canvas
 from .layouts import compute_circle_sheet_plan, fit_contain, fit_inscribed, mm_to_pt
 from .models import (
     CalibrationProfile,
+    CirclePlacement,
     CircleSheetConfig,
-    CustomPageConfig,
-    FullPageConfig,
+    PageConfig,
 )
+
+
+class _Ring(NamedTuple):
+    """A circle as it is sent to the printer, in points. It is an ellipse when
+    the printer stretches one way more than the other."""
+
+    centre_x: float
+    centre_y: float
+    width: float
+    height: float
+
+    @property
+    def left(self) -> float:
+        return self.centre_x - (self.width / 2.0)
+
+    @property
+    def bottom(self) -> float:
+        return self.centre_y - (self.height / 2.0)
+
+
+def _ring(
+    placement: CirclePlacement, diameter_mm: float, calibration: CalibrationProfile
+) -> _Ring:
+    return _Ring(
+        mm_to_pt(placement.centre_x_mm),
+        mm_to_pt(placement.centre_y_mm),
+        mm_to_pt(diameter_mm * calibration.x_scale),
+        mm_to_pt(diameter_mm * calibration.y_scale),
+    )
 
 
 def _image_dimensions(image_bytes: bytes) -> tuple[int, int]:
@@ -55,49 +85,39 @@ def _place_badge_art(
     pdf: canvas.Canvas,
     image_bytes: bytes,
     fit_mode: str,
-    centre_x: float,
-    centre_y: float,
-    safe_width: float,
-    safe_height: float,
-    offset_y: float = 0.0,
+    safe: _Ring,
+    *,
+    offset_y: float,
 ) -> None:
-    """Draw the artwork inside the safe ellipse.
+    """Draw the picture in the safe circle, `offset_y` above its middle.
 
-    In inscribe mode the rectangle is solved against the whole safe ellipse, not
-    against a caption-reduced box: shrinking the box and then shifting it up
-    swings the lower corners further from the centre, so they end up outside the
-    clip and are cut off despite the interface promising nothing is lost.
+    To keep the whole picture it is fitted to the circle itself. Fitted to a box
+    made shorter for the caption and then moved up, its lower corners swing
+    outside the circle and are cut off.
     """
 
     if fit_mode == "fill":
-        box_height = safe_height - (2.0 * abs(offset_y))
+        height = safe.height - (2.0 * offset_y)
         _draw_image_contain(
             pdf,
             image_bytes,
-            centre_x - (safe_width / 2.0),
-            centre_y + offset_y - (box_height / 2.0),
-            safe_width,
-            box_height,
+            safe.left,
+            safe.centre_y + offset_y - (height / 2.0),
+            safe.width,
+            height,
         )
         return
 
-    source_width, source_height = _image_dimensions(image_bytes)
     x, y, width, height = fit_inscribed(
-        source_width,
-        source_height,
-        centre_x,
-        centre_y,
-        safe_width,
-        safe_height,
+        *_image_dimensions(image_bytes),
+        safe.centre_x,
+        safe.centre_y,
+        safe.width,
+        safe.height,
         offset_y=offset_y,
     )
     pdf.drawImage(
-        ImageReader(BytesIO(image_bytes)),
-        x,
-        y,
-        width=width,
-        height=height,
-        mask="auto",
+        ImageReader(BytesIO(image_bytes)), x, y, width=width, height=height, mask="auto"
     )
 
 
@@ -171,7 +191,7 @@ def _new_canvas(
     return pdf
 
 
-def create_full_page_pdf(image_bytes: bytes, config: FullPageConfig) -> bytes:
+def create_page_pdf(image_bytes: bytes, config: PageConfig) -> bytes:
     if config.page_width_mm <= 0 or config.page_height_mm <= 0:
         raise ValueError("Page dimensions must be positive.")
     if (2 * config.margin_mm) >= min(config.page_width_mm, config.page_height_mm):
@@ -212,18 +232,6 @@ def create_full_page_pdf(image_bytes: bytes, config: FullPageConfig) -> bytes:
     return buffer.getvalue()
 
 
-def create_custom_page_pdf(image_bytes: bytes, config: CustomPageConfig) -> bytes:
-    full_config = FullPageConfig(
-        page_width_mm=config.page_width_mm,
-        page_height_mm=config.page_height_mm,
-        margin_mm=config.margin_mm,
-        caption=config.caption,
-        caption_font_size_pt=config.caption_font_size_pt,
-        caption_area_mm=config.caption_area_mm,
-    )
-    return create_full_page_pdf(image_bytes, full_config)
-
-
 def create_circle_sheet_pdf(
     image_bytes: bytes,
     config: CircleSheetConfig,
@@ -238,116 +246,89 @@ def create_circle_sheet_pdf(
     pdf = _new_canvas(
         buffer, config.page_width_mm, config.page_height_mm, "Circular colouring sheet"
     )
-
-    safe_w_mm = config.safe_diameter_mm * calibration.x_scale
-    safe_h_mm = config.safe_diameter_mm * calibration.y_scale
-    finished_w_mm = config.finished_diameter_mm * calibration.x_scale
-    finished_h_mm = config.finished_diameter_mm * calibration.y_scale
-
     for placement in plan.placements:
-        centre_x = mm_to_pt(placement.centre_x_mm)
-        centre_y = mm_to_pt(placement.centre_y_mm)
-        cut_w = mm_to_pt(placement.cut_width_mm)
-        cut_h = mm_to_pt(placement.cut_height_mm)
-        safe_w = mm_to_pt(safe_w_mm)
-        safe_h = mm_to_pt(safe_h_mm)
-        finished_w = mm_to_pt(finished_w_mm)
-        finished_h = mm_to_pt(finished_h_mm)
-
-        # Artwork is clipped to the safe circle/ellipse. An anisotropic PDF
-        # ellipse may be intentional when compensating for printer distortion.
-        pdf.saveState()
-        clip = pdf.beginPath()
-        # PDFPathObject.ellipse uses x, y, width, height (unlike
-        # canvas.ellipse, which uses two corner coordinates).
-        clip.ellipse(
-            centre_x - (safe_w / 2.0),
-            centre_y - (safe_h / 2.0),
-            safe_w,
-            safe_h,
+        safe, finished, cut = (
+            _ring(placement, diameter_mm, calibration)
+            for diameter_mm in (
+                config.safe_diameter_mm,
+                config.finished_diameter_mm,
+                config.cut_diameter_mm,
+            )
         )
-        pdf.clipPath(clip, stroke=0, fill=0)
-
-        if config.caption.strip():
-            caption_h = safe_h * 0.24
-            _place_badge_art(
-                pdf,
-                image_bytes,
-                config.fit_mode,
-                centre_x,
-                centre_y,
-                safe_w,
-                safe_h,
-                offset_y=caption_h / 2.0,
-            )
-            _draw_centred_caption(
-                pdf,
-                config.caption,
-                centre_x,
-                centre_y - (safe_h / 2.0) + (caption_h / 2.0),
-                safe_w * 0.80,
-                caption_h * 0.75,
-                config.caption_font_size_pt,
-                max_lines=2,
-            )
-        else:
-            _place_badge_art(
-                pdf,
-                image_bytes,
-                config.fit_mode,
-                centre_x,
-                centre_y,
-                safe_w,
-                safe_h,
-            )
-        pdf.restoreState()
-
-        pdf.setFillColor(colors.black)
-        pdf.setStrokeColor(colors.black)
-
+        _draw_badge(pdf, image_bytes, safe, config)
         if config.show_cut_guide:
-            pdf.setLineWidth(0.45)
-            pdf.setDash()
-            pdf.ellipse(
-                centre_x - (cut_w / 2.0),
-                centre_y - (cut_h / 2.0),
-                centre_x + (cut_w / 2.0),
-                centre_y + (cut_h / 2.0),
-                stroke=1,
-                fill=0,
-            )
-
+            _draw_guide(pdf, cut, grey=0, line_width=0.45)
+        # Where the two are the same circle, the cut line already shows it.
         if config.show_finished_guide and (
             abs(config.finished_diameter_mm - config.cut_diameter_mm) > 0.01
         ):
-            pdf.setStrokeColor(colors.Color(0.45, 0.45, 0.45))
-            pdf.setLineWidth(0.35)
-            pdf.setDash(2, 2)
-            pdf.ellipse(
-                centre_x - (finished_w / 2.0),
-                centre_y - (finished_h / 2.0),
-                centre_x + (finished_w / 2.0),
-                centre_y + (finished_h / 2.0),
-                stroke=1,
-                fill=0,
-            )
-
+            _draw_guide(pdf, finished, grey=0.45, line_width=0.35, dash=(2, 2))
         if config.show_safe_guide:
-            pdf.setStrokeColor(colors.Color(0.68, 0.68, 0.68))
-            pdf.setLineWidth(0.3)
-            pdf.setDash(1, 2)
-            pdf.ellipse(
-                centre_x - (safe_w / 2.0),
-                centre_y - (safe_h / 2.0),
-                centre_x + (safe_w / 2.0),
-                centre_y + (safe_h / 2.0),
-                stroke=1,
-                fill=0,
-            )
+            _draw_guide(pdf, safe, grey=0.68, line_width=0.3, dash=(1, 2))
 
     pdf.showPage()
     pdf.save()
     return buffer.getvalue(), len(plan.placements)
+
+
+def _draw_badge(
+    pdf: canvas.Canvas, image_bytes: bytes, safe: _Ring, config: CircleSheetConfig
+) -> None:
+    """One badge's picture and caption, with anything outside `safe` cut off."""
+
+    pdf.saveState()
+    clip = pdf.beginPath()
+    # Takes a corner and a size, where canvas.ellipse takes two corners.
+    clip.ellipse(safe.left, safe.bottom, safe.width, safe.height)
+    pdf.clipPath(clip, stroke=0, fill=0)
+
+    caption_height = safe.height * 0.24 if config.caption.strip() else 0.0
+    _place_badge_art(
+        pdf, image_bytes, config.fit_mode, safe, offset_y=caption_height / 2.0
+    )
+    _draw_centred_caption(
+        pdf,
+        config.caption,
+        safe.centre_x,
+        safe.bottom + (caption_height / 2.0),
+        safe.width * 0.80,
+        caption_height * 0.75,
+        config.caption_font_size_pt,
+        max_lines=2,
+    )
+    pdf.restoreState()
+
+
+def _draw_guide(
+    pdf: canvas.Canvas,
+    ring: _Ring,
+    *,
+    grey: float,
+    line_width: float,
+    dash: tuple[int, ...] = (),
+) -> None:
+    pdf.setStrokeColor(colors.Color(grey, grey, grey))
+    pdf.setLineWidth(line_width)
+    pdf.setDash(*dash)
+    pdf.ellipse(
+        ring.left,
+        ring.bottom,
+        ring.left + ring.width,
+        ring.bottom + ring.height,
+        stroke=1,
+        fill=0,
+    )
+
+
+def _draw_note(
+    pdf: canvas.Canvas, text: str, page_width: float, y: float, *, font_size: int
+) -> None:
+    pdf.setFont("Helvetica", font_size)
+    left = mm_to_pt(18)
+    leading = {10: 13, 9: 11}[font_size]
+    for line in _wrap_text(text, "Helvetica", font_size, page_width - (2 * left)):
+        pdf.drawString(left, y, line)
+        y -= leading
 
 
 def create_calibration_pdf() -> bytes:
@@ -365,16 +346,11 @@ def create_calibration_pdf() -> bytes:
 
     pdf.setFont("Helvetica-Bold", 18)
     pdf.drawString(mm_to_pt(18), page_h - mm_to_pt(22), "Doodle printer calibration")
-    pdf.setFont("Helvetica", 10)
     instruction = (
         "Print at Actual size / 100%. Disable Fit, Shrink and Scale to printable area. "
         "Measure the lines between the outer faces of the end ticks."
     )
-    lines = _wrap_text(instruction, "Helvetica", 10, page_w - mm_to_pt(36))
-    y = page_h - mm_to_pt(31)
-    for line in lines:
-        pdf.drawString(mm_to_pt(18), y, line)
-        y -= 13
+    _draw_note(pdf, instruction, page_w, page_h - mm_to_pt(31), font_size=10)
 
     # 100 mm horizontal line.
     x0 = mm_to_pt(25)
@@ -417,16 +393,11 @@ def create_calibration_pdf() -> bytes:
         square_x + square + mm_to_pt(5), square_y + mm_to_pt(7), "20 mm square"
     )
 
-    pdf.setFont("Helvetica", 9)
     footer = (
         "Enter the measured horizontal and vertical 100 mm lengths in the app. "
         "The resulting profile compensates future circular badge-sheet output."
     )
-    footer_lines = _wrap_text(footer, "Helvetica", 9, page_w - mm_to_pt(36))
-    fy = mm_to_pt(25)
-    for line in footer_lines:
-        pdf.drawString(mm_to_pt(18), fy, line)
-        fy -= 11
+    _draw_note(pdf, footer, page_w, mm_to_pt(25), font_size=9)
 
     pdf.showPage()
     pdf.save()

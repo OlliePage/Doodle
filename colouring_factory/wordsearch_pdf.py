@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol, Sequence
+from typing import Protocol
 
 import pymupdf
 from reportlab.lib import colors

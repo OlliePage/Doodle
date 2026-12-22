@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -104,7 +104,7 @@ def record_timing(*, seconds: float, settings_key: str) -> None:
     records = load_timings()
     records.append(
         {
-            "at": datetime.now(timezone.utc).isoformat(),
+            "at": datetime.now(UTC).isoformat(),
             "seconds": round(float(seconds), 1),
             "key": settings_key,
         }

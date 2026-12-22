@@ -5,7 +5,7 @@ import shutil
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -104,7 +104,7 @@ def compose_brief(
     return " ".join([_sentence(part) for part in parts[:-1]] + parts[-1:])
 
 
-def character_brief(character: "Character") -> str:
+def character_brief(character: Character) -> str:
     return compose_brief(
         character.name,
         character.marks,
@@ -248,9 +248,7 @@ def save_character(
 
     # Microseconds, not seconds: three characters added in one second still sort.
     character_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        + "-"
-        + uuid.uuid4().hex[:8]
+        datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     )
     root = characters_root()
     staging = root / f"{_STAGING_PREFIX}{character_id}"
@@ -275,7 +273,7 @@ def save_character(
                     "usually": usually.strip(),
                     "never": never.strip(),
                     "other": other.strip(),
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "created_at": datetime.now(UTC).isoformat(),
                 },
                 indent=2,
             ),

@@ -28,13 +28,13 @@ VENV = REPO / ".venv"
 PORT = 8501
 
 # Imported, not pip-listed, because a package's import name is what actually
-# has to work: Pillow imports as PIL and PyMuPDF as fitz.
+# has to work: Pillow imports as PIL and PyMuPDF as pymupdf.
 RUNTIME_IMPORTS = (
     "streamlit",
     "openai",
     "PIL",
     "reportlab",
-    "fitz",
+    "pymupdf",
     "pypdf",
     "watchdog",
     # Without it Doodle still draws people, but from whole photos, so a

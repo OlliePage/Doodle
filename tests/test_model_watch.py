@@ -103,7 +103,7 @@ def test_providers_that_publish_no_dates_are_not_asked(listed) -> None:
 
 def test_the_two_newest_lasting_drawing_models_are_offered(listed) -> None:
     model_watch.refresh("openai", "k", today=TODAY)
-    assert model_watch.replacements("openai", "gpt-image-2", today=TODAY) == [
+    assert model_watch.replacements("openai", "gpt-image-2") == [
         "gpt-image-2.6-sunburst",
         "gpt-image-2.6-flare",
     ]

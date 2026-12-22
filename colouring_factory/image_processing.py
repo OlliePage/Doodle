@@ -41,7 +41,7 @@ def _crop_content(
     left, top, right, bottom = bbox
     content_w = max(1, right - left)
     content_h = max(1, bottom - top)
-    pad = int(round(max(content_w, content_h) * max(0.0, padding_percent) / 100.0))
+    pad = round(max(content_w, content_h) * max(0.0, padding_percent) / 100.0)
 
     left = max(0, left - pad)
     top = max(0, top - pad)

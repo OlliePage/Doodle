@@ -18,6 +18,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -31,9 +32,9 @@ PIXEL = base64.b64encode(ORIGINAL).decode("ascii")
 
 
 class _Recorder(BaseHTTPRequestHandler):
-    bodies: list[bytes] = []
+    bodies: ClassVar[list[bytes]] = []
 
-    def do_POST(self) -> None:  # noqa: N802 - the name http.server requires.
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         _Recorder.bodies.append(self.rfile.read(length))
         payload = json.dumps({"created": 0, "data": [{"b64_json": PIXEL}]}).encode()

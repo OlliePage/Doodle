@@ -13,8 +13,9 @@ import json
 import re
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
@@ -121,9 +122,7 @@ def standing(provider_id: str, model: str, *, today: date | None = None) -> Stan
     return Standing(gone=ends < today, ends=ends, days_left=(ends - today).days)
 
 
-def replacements(
-    provider_id: str, model: str, *, today: date | None = None, count: int = 2
-) -> list[str]:
+def replacements(provider_id: str, model: str, *, count: int = 2) -> list[str]:
     """The newest drawing models with no end date, from the provider's own list."""
 
     models = _saved(provider_id).get("models") or {}
@@ -214,10 +213,9 @@ def _own_words(exc: Exception) -> str:
 
     body = ""
     if isinstance(exc, HTTPError):
-        try:
+        # Already read, and shut, where the web call had to explain it.
+        with suppress(OSError, ValueError):
             body = exc.read().decode("utf-8", errors="replace")
-        except (OSError, ValueError):
-            pass
     return f"{exc} {body}".strip()
 
 
@@ -246,7 +244,7 @@ def _explain(exc: Exception | None, label: str) -> tuple[str, str]:
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def record_problem(

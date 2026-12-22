@@ -79,14 +79,16 @@ def _read_photos(
     ]
     waiting = {key: photo for key, photo in zip(keys, photos) if key not in cache}
     if waiting:
-        with st.spinner("Looking for their face…"):
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                read = pool.map(
-                    _read_one_photo,
-                    waiting.values(),
-                    [choice for _digest, choice in waiting],
-                )
-                cache.update(zip(waiting, read))
+        with (
+            st.spinner("Looking for their face…"),
+            ThreadPoolExecutor(max_workers=3) as pool,
+        ):
+            read = pool.map(
+                _read_one_photo,
+                waiting.values(),
+                [choice for _digest, choice in waiting],
+            )
+            cache.update(zip(waiting, read))
     found = [cache[key] for key in keys]
     while len(cache) > 4 * MAX_PHOTOS:
         cache.pop(next(iter(cache)))

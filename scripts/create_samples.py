@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -10,15 +10,14 @@ if str(ROOT) not in sys.path:
 from colouring_factory.image_processing import normalise_line_art
 from colouring_factory.models import (
     CircleSheetConfig,
-    FullPageConfig,
+    PageConfig,
     ProcessingOptions,
 )
 from colouring_factory.pdf_export import (
     create_calibration_pdf,
     create_circle_sheet_pdf,
-    create_full_page_pdf,
+    create_page_pdf,
 )
-
 
 SAMPLES = ROOT / "samples"
 ASSETS = ROOT / "assets"
@@ -35,9 +34,9 @@ def main() -> None:
     )
     (SAMPLES / "sample_cleaned_dinosaur.png").write_bytes(clean)
 
-    a4 = create_full_page_pdf(
+    a4 = create_page_pdf(
         clean,
-        FullPageConfig(caption="Dino gives the little flower a drink."),
+        PageConfig(caption="Dino gives the little flower a drink."),
     )
     (SAMPLES / "sample_a4_colouring_page.pdf").write_bytes(a4)
 

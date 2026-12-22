@@ -16,13 +16,11 @@ from colouring_factory.layouts import (
 from colouring_factory.models import (
     CalibrationProfile,
     CircleSheetConfig,
-    CustomPageConfig,
-    FullPageConfig,
+    PageConfig,
 )
 from colouring_factory.pdf_export import (
     create_circle_sheet_pdf,
-    create_custom_page_pdf,
-    create_full_page_pdf,
+    create_page_pdf,
 )
 from interface.artwork import slug
 from interface.badge import cached_badge_preview
@@ -34,7 +32,7 @@ from interface.problems import show_guidance
 class _Layout(NamedTuple):
     """What the form asks for, and how to describe and name the result."""
 
-    config: FullPageConfig | CircleSheetConfig | CustomPageConfig
+    config: PageConfig | CircleSheetConfig
     summary: str
     filename: str
     calibration: CalibrationProfile = CalibrationProfile()
@@ -57,9 +55,7 @@ class _Layout(NamedTuple):
         if isinstance(self.config, CircleSheetConfig):
             pdf, count = create_circle_sheet_pdf(picture, self.config, self.calibration)
             return pdf, f"{self.summary}; exported {count}"
-        if isinstance(self.config, FullPageConfig):
-            return create_full_page_pdf(picture, self.config), self.summary
-        return create_custom_page_pdf(picture, self.config), self.summary
+        return create_page_pdf(picture, self.config), self.summary
 
 
 def _full_page() -> _Layout:
@@ -73,7 +69,7 @@ def _full_page() -> _Layout:
     caption = st.text_input("Caption (optional)", value="")
     page_w, page_h = (210.0, 297.0) if orientation == "Portrait" else (297.0, 210.0)
     return _Layout(
-        FullPageConfig(
+        PageConfig(
             page_width_mm=page_w,
             page_height_mm=page_h,
             margin_mm=float(margin_mm),
@@ -97,7 +93,7 @@ def _custom_page() -> _Layout:
     custom_caption = st.text_input("Caption (optional)", value="")
     custom_caption_size = st.number_input("Caption size (pt)", 5.0, 30.0, 11.0, 0.5)
     return _Layout(
-        CustomPageConfig(
+        PageConfig(
             page_width_mm=float(custom_w),
             page_height_mm=float(custom_h),
             margin_mm=float(custom_margin),

@@ -14,11 +14,11 @@ from colouring_factory.image_processing import (
     tidy_traced_art,
 )
 from colouring_factory.models import (
-    FullPageConfig,
     GeneratedArtwork,
+    PageConfig,
     ProcessingOptions,
 )
-from colouring_factory.pdf_export import create_full_page_pdf
+from colouring_factory.pdf_export import create_page_pdf
 from colouring_factory.prompts import DEFAULT_STYLE, STYLE_PRESETS
 from colouring_factory.storage import attach_pair, has_doodle, record_doodle
 
@@ -217,7 +217,7 @@ def clean_picture(raw: bytes, metadata: dict | None) -> bytes:
     return cached_process(raw, ProcessingOptions(despeckle_size=3))
 
 
-A4_SHEET = FullPageConfig(
+A4_SHEET = PageConfig(
     page_width_mm=210.0,
     page_height_mm=297.0,
     margin_mm=12.0,
@@ -234,7 +234,7 @@ def prepare_outputs() -> None:
         st.session_state.current_raw, st.session_state.current_metadata
     )
     st.session_state.quick_processed = processed
-    st.session_state.quick_pdf = create_full_page_pdf(processed, A4_SHEET)
+    st.session_state.quick_pdf = create_page_pdf(processed, A4_SHEET)
 
 
 def prepare_pair_outputs() -> None:
@@ -257,7 +257,7 @@ def prepare_pair_outputs() -> None:
         else cached_process(raw, ProcessingOptions(despeckle_size=1))
     )
     st.session_state.pair_processed = processed
-    st.session_state.pair_pdf = create_full_page_pdf(processed, A4_SHEET)
+    st.session_state.pair_pdf = create_page_pdf(processed, A4_SHEET)
 
     doodle_id = current_doodle_id()
     if doodle_id:

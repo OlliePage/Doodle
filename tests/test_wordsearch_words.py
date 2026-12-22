@@ -4,7 +4,7 @@ from colouring_factory import wordsearch_words as ww
 from colouring_factory.apis import google_api, openai_api
 from colouring_factory.errors import GeneratorError
 
-KW = dict(word_count=8, min_len=3, max_len=6)
+KW = {"word_count": 8, "min_len": 3, "max_len": 6}
 
 
 def _no_model_call(*args, **kwargs):

@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,11 +36,7 @@ def settings_path() -> Path:
 
 
 def _new_item_id() -> str:
-    return (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "-"
-        + uuid.uuid4().hex[:8]
-    )
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
 
 
 def _item_folder(item_id: str) -> Path:
@@ -85,7 +81,7 @@ def record_doodle(
     payload = {
         "id": item_id,
         "title": title.strip() or "Untitled artwork",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "metadata": metadata,
         "favourite": False,
         "raw_sha256": raw_sha256,

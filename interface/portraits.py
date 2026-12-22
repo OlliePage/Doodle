@@ -215,13 +215,13 @@ def _draw_character_sheets(
     forget_shown_problems()
     provider_id, spec, api_key = service_in_use()
     name, close_ups = pending["name"], tuple(pending["faces"])
-    shared = dict(
-        provider_id=provider_id,
-        api_key=api_key,
-        model=model_for(provider_id, spec, load_settings()),
-        size=spec.landscape_size,
-        quality=PORTRAIT_QUALITY,
-    )
+    shared = {
+        "provider_id": provider_id,
+        "api_key": api_key,
+        "model": model_for(provider_id, spec, load_settings()),
+        "size": spec.landscape_size,
+        "quality": PORTRAIT_QUALITY,
+    }
     last = tuple(pending.get("sheets", ()))[:1] if correction.strip() else ()
     seen = close_ups[: spec.max_reference_images - len(last)]
     with st.spinner("1 of 3: four sides…", show_time=True):

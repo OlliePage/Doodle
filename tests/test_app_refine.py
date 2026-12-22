@@ -154,7 +154,7 @@ def test_a_successful_refinement_advances_the_chain(monkeypatch, tmp_path) -> No
     at.run()
 
     _change_box(at).set_value("give the dinosaur a party hat")
-    [b for b in at.button if b.label == "Change it"][0].click().run()
+    next(b for b in at.button if b.label == "Change it").click().run()
 
     assert not at.exception, [str(e.value) for e in at.exception]
     assert not at.error, [e.value for e in at.error]
@@ -178,11 +178,11 @@ def test_a_second_refinement_builds_on_the_first(monkeypatch, tmp_path) -> None:
     at.run()
 
     _change_box(at).set_value("add a hat")
-    [b for b in at.button if b.label == "Change it"][0].click().run()
+    next(b for b in at.button if b.label == "Change it").click().run()
 
     _stub_google(monkeypatch, ARTWORK + b"two")
     _change_box(at).set_value("add wellington boots")
-    [b for b in at.button if b.label == "Change it"][0].click().run()
+    next(b for b in at.button if b.label == "Change it").click().run()
 
     assert not at.exception
     chain = at.session_state["doodle_versions"]
@@ -208,7 +208,7 @@ def test_a_click_while_a_change_is_already_in_flight_changes_nothing_more(
 
     _change_box(at).set_value("add a hat")
     at.session_state["busy_refine_studio"] = True
-    [b for b in at.button if b.label == "Change it"][0].click().run()
+    next(b for b in at.button if b.label == "Change it").click().run()
 
     assert not at.exception
     assert len(at.session_state["doodle_versions"]) == 1
@@ -234,7 +234,7 @@ def test_a_failed_change_leaves_the_control_pressable_again(monkeypatch) -> None
     at.run()
 
     _change_box(at).set_value("give it a hat")
-    [b for b in at.button if b.label == "Change it"][0].click().run()
+    next(b for b in at.button if b.label == "Change it").click().run()
 
     assert not at.exception
     assert at.session_state["busy_refine_studio"] is False

@@ -8,3 +8,22 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff.lint]
+select = ["B", "C4", "E4", "E7", "E9", "F", "I", "RUF", "SIM", "TID251", "UP"]
+# RUF001 to RUF003 object to the curly quotes and × that the screens really
+# show. B905 wants every zip() to say what happens to uneven lists.
+ignore = ["B905", "RUF001", "RUF002", "RUF003"]
+
+# The library knows nothing about the screens, so it can be used and tested
+# without them.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"streamlit".msg = "Screens belong in interface/."
+"interface".msg = "Screens may use the library, never the other way round."
+
+[tool.ruff.lint.per-file-ignores]
+"app.py" = ["TID251"]
+"interface/*" = ["TID251"]
+# Run as files, so they put the project on the path before importing it.
+"scripts/*" = ["E402"]
+"tests/*" = ["TID251"]

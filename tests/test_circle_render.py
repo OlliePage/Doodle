@@ -1,6 +1,6 @@
 from io import BytesIO
 
-import fitz
+import pymupdf
 from PIL import Image, ImageDraw
 
 from colouring_factory.layouts import compute_circle_sheet_plan, mm_to_pt
@@ -25,10 +25,10 @@ def test_every_circle_contains_the_repeated_artwork() -> None:
     pdf_bytes, count = create_circle_sheet_pdf(_artwork(), config)
     assert count == 12
 
-    document = fitz.open(stream=pdf_bytes, filetype="pdf")
+    document = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         page = document[0]
-        pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
         rendered = Image.open(BytesIO(pixmap.tobytes("png"))).convert("L")
     finally:
         document.close()

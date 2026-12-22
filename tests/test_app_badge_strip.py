@@ -613,7 +613,7 @@ def test_printing_your_badges_emits_a_genuine_a4_badge_sheet() -> None:
     import base64
     import re
 
-    import fitz
+    import pymupdf
 
     at = _result_screen()
     assert "doodle-print-frame" not in _emitted_html(at)
@@ -632,7 +632,7 @@ def test_printing_your_badges_emits_a_genuine_a4_badge_sheet() -> None:
     # its own, different PDF, not the same button under a new label.
     assert decoded != PDF
 
-    document = fitz.open(stream=decoded, filetype="pdf")
+    document = pymupdf.open(stream=decoded, filetype="pdf")
     assert document.page_count == 1
     page_rect = document[0].rect
     # A4 is 595 x 842 pt; the free preview's own single-badge page is a ~66

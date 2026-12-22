@@ -1,3 +1,5 @@
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from colouring_factory.history import append, start
@@ -40,7 +42,7 @@ def test_the_chain_is_append_only() -> None:
 
 def test_versions_are_immutable() -> None:
     chain = start(_art("original"))
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         chain[0].instruction = "changed"
 
 

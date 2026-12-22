@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
-from typing import Mapping
 
 from .providers import get_provider
 from .storage import data_root
@@ -34,49 +35,30 @@ def save_provider_key(provider_id: str, api_key: str) -> None:
     key = api_key.strip()
     if not key:
         raise ValueError("The API key is empty.")
-
-    root = data_root()
-    try:
-        root.chmod(0o700)
-    except OSError:
-        pass
-
-    values = load_credentials()
-    values[provider_id] = key
-    path = credentials_path()
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(values, indent=2), encoding="utf-8")
-    try:
-        temporary.chmod(0o600)
-    except OSError:
-        pass
-    temporary.replace(path)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+    _write_credentials({**load_credentials(), provider_id: key})
 
 
 def delete_provider_key(provider_id: str) -> None:
     values = load_credentials()
-    if provider_id not in values:
+    if values.pop(provider_id, None) is None:
         return
-    values.pop(provider_id, None)
-    path = credentials_path()
     if values:
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(values, indent=2), encoding="utf-8")
-        try:
-            temporary.chmod(0o600)
-        except OSError:
-            pass
-        temporary.replace(path)
-        try:
-            path.chmod(0o600)
-        except OSError:
-            pass
-    elif path.exists():
-        path.unlink()
+        _write_credentials(values)
+    else:
+        credentials_path().unlink()
+
+
+def _write_credentials(values: Mapping[str, str]) -> None:
+    """Kept where only this user can read it, on disks that can do that."""
+
+    path = credentials_path()
+    with suppress(OSError):
+        path.parent.chmod(0o700)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(values, indent=2), encoding="utf-8")
+    with suppress(OSError):
+        temporary.chmod(0o600)
+    temporary.replace(path)
 
 
 def resolve_provider_key(

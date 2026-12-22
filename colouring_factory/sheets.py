@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from itertools import pairwise
 
 import numpy as np
 from PIL import Image
@@ -41,9 +42,9 @@ def cut_heads(sheet: bytes, *, across: int, down: int = 1) -> list[bytes]:
     darkness = 255.0 - np.asarray(image, dtype=np.float32)
     rows = _cuts(darkness.mean(axis=1), down)
     heads = []
-    for top, bottom in zip(rows, rows[1:]):
+    for top, bottom in pairwise(rows):
         columns = _cuts(darkness[top:bottom].mean(axis=0), across)
-        for left, right in zip(columns, columns[1:]):
+        for left, right in pairwise(columns):
             # Centred on the head, which is rarely in the middle of its cell.
             ink = Image.fromarray(
                 ((darkness[top:bottom, left:right] > _INK) * 255).astype(np.uint8)

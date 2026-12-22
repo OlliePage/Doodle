@@ -36,4 +36,7 @@ def append(
     if not 0 <= parent < len(chain):
         raise ValueError(f"No version {parent} to refine from.")
 
-    return chain + (Version(artwork=artwork, instruction=instruction, parent=parent),)
+    return (
+        *chain,
+        Version(artwork=artwork, instruction=instruction, parent=parent),
+    )

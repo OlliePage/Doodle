@@ -80,9 +80,9 @@ def test_switching_mode_changes_the_button_and_hides_the_drawing_items() -> None
     labels = [b.label for b in at.button]
     assert "Make the word search" in labels
     assert "Draw it" not in labels
-    assert "A topic, or your own words: cat, dog, hen" == (
+    assert (
         at.text_input(key="home_prompt").placeholder
-    )
+    ) == "A topic, or your own words: cat, dog, hen"
     # The drawing items are gone, the difficulty is there, and the model stays.
     assert "How many to draw" not in [s.label for s in at.segmented_control]
     assert "Drawing style" not in [str(c.value) for c in at.caption]
