@@ -172,8 +172,8 @@ from colouring_factory.prompts import (
 )
 from colouring_factory.variations import (
     build_variation_briefs,
-    scene_expressions,
     split_pairing_results,
+    stage_scenes,
 )
 from colouring_factory.storage import (
     GROWN_UP_LEVEL,
@@ -5892,13 +5892,32 @@ def _build_generation_plan(idea: str) -> None:
             idea = _dropped_picture_idea()
             st.session_state.generation_idea = idea
 
-    # One alternative needs no plan: the brief exists to pull several
-    # drawings of one idea apart from each other.
+    chosen = _cast_for_drawing()
+    dropped = _dropped_picture()
+    # Whoever plans the scenes cannot see a dropped picture, so they are told
+    # what is in it. With no words typed the idea is already that description.
+    wordless = bool(dropped) and idea == _dropped_picture_idea()
+    shown = str(st.session_state.get("dropped_picture_appearance", "")).strip()
+    in_picture = (
+        f"what is in the reader's own picture ({shown})"
+        if dropped and shown and not wordless
+        else ""
+    )
+
+    # One alternative needs no brief: it exists to pull several drawings of one
+    # idea apart from each other.
     briefs = [""]
     if wanted > 1:
         briefs = list(
             build_variation_briefs(
-                idea, wanted, provider_id=provider_id, api_key=api_key
+                idea,
+                wanted,
+                provider_id=provider_id,
+                api_key=api_key,
+                cast=[
+                    *(f"{name} (a {kind})" for _, name, kind, *_rest in chosen),
+                    *((in_picture,) if in_picture else ()),
+                ],
             )
         )
 
@@ -5906,9 +5925,6 @@ def _build_generation_plan(idea: str) -> None:
     # batch stopped partway leaves whole scenes rather than three children's
     # sheets and no grown-up one.
     levels = [str(options["age_profile"])] + ([GROWN_UP_LEVEL] if pairing else [])
-
-    chosen = _cast_for_drawing()
-    dropped = _dropped_picture()
 
     # A caricature is one picture of one thing, not a scene, so it takes the
     # short road out of here before any of the scene machinery runs. Several
@@ -5984,15 +6000,23 @@ def _build_generation_plan(idea: str) -> None:
             *((dropped,) if dropped else ()),
             *likenesses.close_ups,
         )
-        faces = list(
-            scene_expressions(
-                [brief or idea for brief in briefs],
+        # With no words typed the picture is drawn as it is, and a layout made
+        # up from its description would only argue with it.
+        stagings = [
+            replace(staging, layout="") if wordless else staging
+            for staging in stage_scenes(
+                [
+                    f"{brief or idea}"
+                    + (f" (It is about {in_picture})" if in_picture else "")
+                    for brief in briefs
+                ],
                 [name for _, name, _kind, _marks, _appearance in chosen],
                 looks=[appearance for *_rest, appearance in chosen],
+                style_note=STYLE_PRESETS[options["style"]].instruction,
                 provider_id=provider_id,
                 api_key=api_key,
             )
-        )
+        ]
         prompts = [
             build_character_scene_prompt(
                 # The photograph is attached to this request and its
@@ -6012,11 +6036,12 @@ def _build_generation_plan(idea: str) -> None:
                 style_name=str(options["style"]),
                 target="A4 page",
                 variation_brief=brief,
-                faces=face,
+                layout=staging.layout,
+                faces=staging.faces,
                 close_ups=likenesses.close_up_counts,
                 sheets=likenesses.sheet_counts,
             )
-            for brief, face in zip(briefs, faces)
+            for brief, staging in zip(briefs, stagings)
             for level in levels
         ]
         # A page to colour with a real person in it is drawn in pencil and then
@@ -6025,7 +6050,12 @@ def _build_generation_plan(idea: str) -> None:
     else:
         references = ()
         people = ()
-        faces = [""] * len(briefs)
+        stagings = stage_scenes(
+            [brief or idea for brief in briefs],
+            style_note=STYLE_PRESETS[options["style"]].instruction,
+            provider_id=provider_id,
+            api_key=api_key,
+        )
         prompts = [
             build_colouring_prompt(
                 idea,
@@ -6038,8 +6068,9 @@ def _build_generation_plan(idea: str) -> None:
                     else "One clear subject or action, generous white space, no caption or text."
                 ),
                 variation_brief=brief,
+                layout=staging.layout,
             )
-            for brief in briefs
+            for brief, staging in zip(briefs, stagings)
             for level in levels
         ]
 
@@ -6053,18 +6084,19 @@ def _build_generation_plan(idea: str) -> None:
             "prompt": prompt,
             "level": level,
             "brief": brief,
-            "faces": face,
+            "layout": staging.layout,
+            "faces": staging.faces,
             "style": str(options["style"]),
             # A scene's grown-up sheet is drawn from the children's one just
             # before it rather than from the same words again, so its prompt
             # is built at drawing time when that first sheet exists.
             "pair_partner": pairing and level == GROWN_UP_LEVEL,
         }
-        for prompt, (brief, face, level) in zip(
+        for prompt, (brief, staging, level) in zip(
             prompts,
             [
-                (brief, face, level)
-                for brief, face in zip(briefs, faces)
+                (brief, staging, level)
+                for brief, staging in zip(briefs, stagings)
                 for level in levels
             ],
         )
@@ -6250,6 +6282,7 @@ def _draw_next_quick_picture(job_index: int) -> GeneratedArtwork:
     ]
 
     artwork.metadata["brief"] = job["brief"]
+    artwork.metadata["layout"] = job.get("layout", "")
     artwork.metadata["faces"] = job.get("faces", "")
     artwork.metadata["detail_level"] = job["level"]
     # What decides, now and whenever it is reopened, whether its greys are kept.
@@ -6506,6 +6539,17 @@ def _render_badge_strip() -> None:
             try:
                 with _mark_in_flight("busy_badge"):
                     with st.spinner("Composing it for a badge…"):
+                        # A circle is a new composition, so the scene is worked
+                        # out again for it.
+                        (staging,) = stage_scenes(
+                            [idea],
+                            [name for _, name, *_rest in chosen],
+                            looks=[appearance for *_rest, appearance in chosen],
+                            target="Round badge",
+                            style_note=STYLE_PRESETS[style].instruction,
+                            provider_id=provider_id,
+                            api_key=api_key,
+                        )
                         if chosen:
                             # The same pictures the scene was drawn from,
                             # so a badge of your daughter is the same girl as
@@ -6526,6 +6570,8 @@ def _render_badge_strip() -> None:
                                     style_name=style,
                                     target="Round badge",
                                     extra_instructions=_BADGE_REDRAW_EXTRA_INSTRUCTIONS,
+                                    layout=staging.layout,
+                                    faces=staging.faces,
                                     close_ups=likenesses.close_up_counts,
                                     sheets=likenesses.sheet_counts,
                                 ),
@@ -6567,6 +6613,7 @@ def _render_badge_strip() -> None:
                                         style_name=style,
                                         target="Round badge",
                                         extra_instructions=_BADGE_REDRAW_EXTRA_INSTRUCTIONS,
+                                        layout=staging.layout,
                                     )
                                 ],
                                 model=model,
@@ -6578,6 +6625,8 @@ def _render_badge_strip() -> None:
                 _show_guidance(exc.code, detail=str(exc))
             else:
                 artwork.metadata["style"] = style
+                artwork.metadata["layout"] = staging.layout
+                artwork.metadata["faces"] = staging.faces
                 st.session_state.candidates = []
                 _adopt_artwork(
                     artwork,
@@ -7779,6 +7828,16 @@ with create_tab:
                                 provider_id=studio_provider_id,
                                 api_key=api_key,
                             )
+                            stagings = stage_scenes(
+                                [
+                                    f"{brief} {extra.strip()}".strip()
+                                    for brief in briefs
+                                ],
+                                target=target,
+                                style_note=STYLE_PRESETS[style_name].instruction,
+                                provider_id=studio_provider_id,
+                                api_key=api_key,
+                            )
                         variant_prompts = [
                             build_colouring_prompt(
                                 idea,
@@ -7787,8 +7846,9 @@ with create_tab:
                                 target=target,
                                 extra_instructions=extra,
                                 variation_brief=brief,
+                                layout=staging.layout,
                             )
-                            for brief in briefs
+                            for brief, staging in zip(briefs, stagings)
                         ]
                         size = (
                             studio_provider.portrait_size
@@ -7819,8 +7879,11 @@ with create_tab:
                                 quality=quality,
                                 random_seed=random_seed,
                             )
-                        for artwork, brief in zip(artworks, briefs):
+                        for artwork, brief, staging in zip(
+                            artworks, briefs, stagings
+                        ):
                             artwork.metadata["brief"] = brief
+                            artwork.metadata["layout"] = staging.layout
                             artwork.metadata["style"] = style_name
                         st.session_state.candidates = artworks
                         first = artworks[0]

@@ -34,15 +34,15 @@ def _no_real_model_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _no_real_scene_expressions(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Every drawing with a cast now asks a text model for the faces first.
-    # Tests reach it through the app with fake keys, so stub it to its
-    # "no direction" answer; tests of the step itself call the real function
-    # imported before this fixture runs.
+def _no_real_scene_planning(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every drawing asks a text model to work the scene out first. Tests reach
+    # it through the app with fake keys, so stub it to its "no plan" answer;
+    # tests of the step itself call the real function, imported before this
+    # fixture runs.
     from colouring_factory import variations
 
     monkeypatch.setattr(
         variations,
-        "scene_expressions",
-        lambda scenes, names, **_: tuple("" for _ in scenes),
+        "stage_scenes",
+        lambda scenes, names=(), **_: tuple(variations.Staging() for _ in scenes),
     )

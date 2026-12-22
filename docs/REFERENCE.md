@@ -144,11 +144,26 @@ export GEMINI_API_KEY="your-key-here"
 
 When you ask for more than one alternative, Doodle first asks the provider's
 text model to plan that many different scenes, varying the moment in the
-story, the camera framing, the setting and the mood. Recraft has no text
+story, the camera framing, the setting and the mood. It is told who has been
+ticked and what any dropped picture shows, so it writes about them rather than
+making somebody up. Recraft has no text
 model, so it falls back to Doodle's own variation rules. Either way the
 drawing style, age profile and composition rules stay identical between
 alternatives, so what differs is the interpretation rather than the drawing
 conventions. The studio shows the plan under **How the alternatives differ**.
+
+### Scenes that make sense
+
+Before any scene is drawn, the text model works it out: the place seen from
+above, the action followed through to where it ends up, and where to look at it
+from. The artist gets the result as a few plain sentences under the idea, with
+the characters' expressions. This happens for every scene, on the homepage, in
+the studio and for a badge, with or without saved characters, and one request
+covers a whole batch. `stage_scenes` in `variations.py` holds the wording, and
+nothing in it is about a particular kind of scene. The plan is kept with the
+picture as `layout`. A picture dropped without any words is drawn as it is. If
+the text model cannot answer, or the provider is Recraft, which has none, the
+scene is drawn from the idea alone.
 
 ### People, from photos to character sheets
 
@@ -349,7 +364,8 @@ colouring_factory/
   providers.py                The image providers Doodle can use
   sheets.py                   Cutting single heads from a character sheet
   storage.py                  Saved doodles and settings
-  variations.py               Turning one idea into distinct scenes
+  variations.py               Turning one idea into distinct scenes, and working
+                              out how each one fits together
 assets/                       Original demo line art
 docs/screenshots/             Images used by the main README
 samples/                      Ready-made outputs
@@ -366,6 +382,7 @@ tests/                        Geometry, export and smoke tests
 - Doodle cannot score a likeness. Four text models were tried and could not
   tell a good portrait from a poor one, so a person decides.
 - Anatomical and complexity scoring is not automated; you choose the
-  acceptable picture visually.
+  acceptable picture visually. Nor does Doodle check that a finished scene
+  makes sense: planning makes a muddle much rarer, not impossible.
 - Calibration corrects generated content dimensions but cannot remove a
   printer's hard non-printable margins.

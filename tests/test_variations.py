@@ -225,3 +225,24 @@ def test_one_alternative_needs_no_text_call(monkeypatch) -> None:
     assert build_variation_briefs("a bear", 1, provider_id="google", api_key="k") == (
         "a bear",
     )
+
+
+def test_the_cast_is_written_into_every_alternative(monkeypatch) -> None:
+    asked = []
+
+    def text(model, key, instruction):
+        asked.append(instruction)
+        return '["Rob digs while Aria holds the tree.", "Aria waters it as Rob rests."]'
+
+    monkeypatch.setattr(variations, "_openai_text", text)
+    build_variation_briefs(
+        "planting a tree",
+        2,
+        provider_id="openai",
+        api_key="k",
+        cast=["Rob (a person)", "Aria (a person)"],
+    )
+    build_variation_briefs("planting a tree", 2, provider_id="openai", api_key="k")
+
+    assert "Rob (a person); Aria (a person)" in asked[0]
+    assert "in every scene" not in asked[1]

@@ -402,6 +402,20 @@ ONE_OF_EACH_RULE = (
     "of the same character, such as twins, copies or a reflection."
 )
 
+
+def _layout_line(layout: str) -> str:
+    """Where everything is, from variations.stage_scenes. It sits right under
+    the idea, ahead of every rule about how to draw."""
+
+    if not layout.strip():
+        return ""
+    return (
+        "How it is set out. Who is where, which way they face, what they reach "
+        "for and where things land have been worked out so that the scene really "
+        f"works, so keep to it: {layout.strip()}"
+    )
+
+
 GENERIC_FACE_REFUSAL = (
     "A generic cartoon child with large round eyes and a button nose is the "
     "wrong answer and will be rejected."
@@ -731,6 +745,7 @@ def _pencil_prompt(
     target: str,
     introductions: Sequence[str] = (),
     rules: Sequence[str] = (),
+    layout: str = "",
     faces: str = "",
     extra_instructions: str = "",
     composition: str = "",
@@ -752,6 +767,8 @@ def _pencil_prompt(
         "Create one original, finished, lifelike pencil illustration.",
         f"Scene: {scene}",
     ]
+    if layout.strip():
+        parts.append(_layout_line(layout))
     if introductions:
         parts.append("Who is in it:\n" + "\n".join(introductions))
     if faces.strip():
@@ -771,6 +788,7 @@ def build_colouring_prompt(
     target: str = "A4 page",
     extra_instructions: str = "",
     variation_brief: str = "",
+    layout: str = "",
 ) -> str:
     concept = concept.strip()
     if not concept:
@@ -783,16 +801,20 @@ def build_colouring_prompt(
     style = STYLE_PRESETS.get(style_name, STYLE_PRESETS[DEFAULT_STYLE])
     if style.shaded:
         return _pencil_prompt(
-            scene, target=target, extra_instructions=extra_instructions
+            scene,
+            target=target,
+            layout=layout,
+            extra_instructions=extra_instructions,
         )
     level = DETAIL_LEVELS.get(age_profile, DETAIL_LEVELS[DEFAULT_LEVEL])
     target_rule = TARGET_RULES.get(target, TARGET_RULES["Flexible"])
+    layout_block = f"\n{_spliced(_layout_line(layout))}\n" if layout.strip() else ""
 
     prompt = f"""
     Create an original black-and-white colouring-book illustration for {level.reader}.
 
     Scene: {scene}
-
+{layout_block}
 {_spliced(ONE_OF_EACH_RULE)}
 
     Visual rules:
@@ -983,6 +1005,7 @@ def build_character_scene_prompt(
     target: str = "A4 page",
     extra_instructions: str = "",
     variation_brief: str = "",
+    layout: str = "",
     faces: str = "",
     close_ups: Sequence[int] = (),
     sheets: Sequence[int] = (),
@@ -1106,6 +1129,7 @@ def build_character_scene_prompt(
             target=target,
             introductions=introductions,
             rules=[*rules, *kind_rules],
+            layout=layout,
             faces=faces,
             extra_instructions=extra_instructions,
             **(
@@ -1157,7 +1181,7 @@ def build_character_scene_prompt(
     closing += "\n" + _spliced(CAST_FOREGROUND_RULE) + "\n"
 
     # Chosen for this scene by a text model before drawing (see
-    # variations.scene_expressions), so the faces react to what is happening
+    # variations.stage_scenes), so the faces react to what is happening
     # instead of repeating the portrait.
     faces_line = (
         f"\n    Their faces in this scene: {faces.strip()} Draw these "
@@ -1165,12 +1189,13 @@ def build_character_scene_prompt(
         if faces.strip()
         else ""
     )
+    layout_block = f"\n{_spliced(_layout_line(layout))}\n" if layout.strip() else ""
 
     prompt = f"""
     Create an original black-and-white colouring-book illustration for {level.reader}.
 
     Scene: {scene}
-
+{layout_block}
     Who is in it:
 {_spliced(chr(10).join(introductions))}
 {faces_line}
