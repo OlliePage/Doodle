@@ -684,3 +684,30 @@ def test_a_caricature_sends_no_more_photos_than_the_service_takes(
     assert calls[-1]["provider_id"] == "google"
     assert len(calls[-1]["reference_images"]) == 4
     assert "4 attached" in " ".join(calls[-1]["prompt"].split())
+
+
+def test_each_scene_and_its_grown_up_version_share_one_pencil_drawing(
+    monkeypatch, calls
+) -> None:
+    monkeypatch.setattr(
+        variations,
+        "build_variation_briefs",
+        lambda idea, count, **k: [f"scene {n}" for n in range(count)],
+    )
+    save_settings(
+        {**load_settings(), "quick_pair_grown_up": True, "quick_alternatives": 2}
+    )
+
+    at = _draw_scene([_saved_aria(sheets=SHEETS)])
+
+    assert not at.exception
+    drafts = [call["reference_images"][0] for call in calls]
+    assert drafts == [
+        SHEETS[0],
+        _picture(201),
+        _picture(201),
+        SHEETS[0],
+        _picture(204),
+        _picture(204),
+    ]
+    assert _greys(at.session_state["pair_processed"]) > 20

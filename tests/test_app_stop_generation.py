@@ -181,55 +181,6 @@ def test_stopping_prevents_further_drawing_calls_being_made(monkeypatch) -> None
     assert at.session_state["candidates"] == []
 
 
-def test_pairing_still_draws_exactly_two_pictures_one_at_a_time(monkeypatch) -> None:
-    """The alternatives count and the grown-up pairing interact: with
-    pairing on, exactly two pictures are drawn whatever the alternatives
-    count says, one at a time now rather than in one call."""
-
-    calls: list[str] = []
-
-    def fake_generate(**kwargs):
-        prompt = kwargs["prompts"][0]
-        calls.append(prompt)
-        is_grown_up = "150 or more small colouring regions" in prompt
-        return [
-            GeneratedArtwork(
-                image_bytes=OTHER if is_grown_up else ARTWORK,
-                prompt=prompt,
-                provider="OpenAI",
-                model="gpt-image-2",
-            )
-        ]
-
-    monkeypatch.setattr(generators, "generate_with_provider", fake_generate)
-
-    # The pair's second sheet is drawn FROM the first since 2026-08-31, so it
-    # goes through the reference-carrying call and this has to count both.
-    def fake_refine(**kwargs):
-        calls.append(kwargs["prompt"])
-        return GeneratedArtwork(
-            image_bytes=OTHER,
-            prompt=kwargs["prompt"],
-            provider="OpenAI",
-            model="gpt-image-2",
-        )
-
-    monkeypatch.setattr(generators, "refine_with_provider", fake_refine)
-
-    at = _homepage()
-    at = at.segmented_control(key="home_alternatives").set_value(4).run()
-    at = at.checkbox(key="home_pair_grown_up").set_value(True).run()
-    at.text_input(key="home_prompt").set_value("a fox in a wood")
-    at = _button(at, "draw it").click().run()
-
-    assert not at.exception
-    assert len(calls) == 2, "pairing draws exactly two, whatever alternatives says"
-    assert at.session_state["screen"] == "result"
-    assert at.session_state["current_raw"] == ARTWORK
-    assert at.session_state["pair_raw"] == OTHER
-    assert at.session_state["candidates"] == []
-
-
 def test_a_cast_scene_is_still_drawn_one_picture_at_a_time(monkeypatch) -> None:
     """Scenes starring saved characters go through refine_with_provider, a
     different call from an ordinary idea's generate_with_provider, and carry

@@ -108,8 +108,8 @@ The verdict is saved with the person and shown wherever a drawing is judged.
 
 **Models.** `gpt-image-2` ends on 10 February 2027 and `gpt-image-2.6-sunburst` is
 closer and quicker, but Doodle asks before changing the drawing model (see
-`2026-12-21-model-watch-design.md`), so a saved choice stands. Everything here was
-tried on both.
+`2026-12-21-model-watch-design.md`), so a saved choice stands. Sheets, portraits
+and traced scenes were tried on both.
 
 **Version 2.** Keep the pencil drawing a page was traced from, so a finished page can
 be switched between pencil and outline without drawing it again.
