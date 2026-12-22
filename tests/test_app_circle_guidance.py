@@ -140,7 +140,7 @@ def test_the_build_badge_survives_every_screen() -> None:
     home.run()
     assert "doodle-build" in _all_rendered(home)
 
-    home.text_input[0].set_value("A bear flying a kite").run()
+    home.text_input[0].set_value("A bear flying a kite")
     _draw_it(home).click().run()
     assert home.session_state["screen"] == "connect"
     assert "doodle-build" in _all_rendered(home)
@@ -151,7 +151,7 @@ def test_the_build_badge_survives_every_screen() -> None:
 def test_an_idea_with_no_key_routes_to_the_connection_screen() -> None:
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()
-    at.text_input[0].set_value("A bear flying a kite").run()
+    at.text_input[0].set_value("A bear flying a kite")
     _draw_it(at).click().run()
 
     assert not at.exception

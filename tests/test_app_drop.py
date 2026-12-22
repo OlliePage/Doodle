@@ -300,7 +300,7 @@ def test_words_and_a_picture_reach_the_model_together(monkeypatch) -> None:
     seen = _capture_refine(monkeypatch)
 
     at = _drop(_homepage())
-    at.text_input(key="home_prompt").set_value("riding a rocket to the moon").run()
+    at.text_input(key="home_prompt").set_value("riding a rocket to the moon")
     _button(at, "Draw it").click().run()
 
     assert not at.exception

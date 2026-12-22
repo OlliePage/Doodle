@@ -126,7 +126,7 @@ def test_a_plain_title_says_why_on_the_sheet_and_in_studio(monkeypatch) -> None:
     settings |= {"home_mode": "Word search", "wordsearch_pictures": False}
     save_settings(settings)
     at = _home()
-    at.text_input(key="home_prompt").set_value("cat, dog, hen").run()
+    at.text_input(key="home_prompt").set_value("cat, dog, hen")
     next(b for b in at.button if b.label == "Make the word search").click().run()
     assert at.session_state["screen"] == "wordsearch_result"
     assert "plain" in _said(at) and "could not reach OpenAI" in _said(at)
@@ -212,7 +212,7 @@ def test_drawing_with_a_withdrawn_model_leads_to_the_model_choice(monkeypatch) -
 
     monkeypatch.setattr(generators, "generate_with_provider", gone)
     at = _home()
-    at.text_input(key="home_prompt").set_value("a rocket").run()
+    at.text_input(key="home_prompt").set_value("a rocket")
     next(b for b in at.button if b.label == "Draw it").click().run()
     assert not at.exception
     assert at.session_state["screen"] == "home"
