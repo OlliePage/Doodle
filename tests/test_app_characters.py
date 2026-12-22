@@ -2552,10 +2552,13 @@ def test_the_faces_chosen_for_the_scene_reach_the_drawing(monkeypatch) -> None:
 
     def fake_faces(scenes, names, **_):
         asked["scenes"], asked["names"] = list(scenes), list(names)
-        return tuple("Ida: eyes wide, gasping at the owl." for _ in scenes)
+        return tuple(
+            variations.Staging(faces="Ida: eyes wide, gasping at the owl.")
+            for _ in scenes
+        )
 
     monkeypatch.setattr(generators, "refine_with_provider", fake_refine)
-    monkeypatch.setattr(variations, "scene_expressions", fake_faces)
+    monkeypatch.setattr(variations, "stage_scenes", fake_faces)
     ida_id, _bo_id = _save_two_characters()
 
     at = AppTest.from_file(APP, default_timeout=120)

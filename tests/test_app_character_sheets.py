@@ -412,9 +412,9 @@ def test_the_planner_hears_what_the_cast_look_like(monkeypatch, calls) -> None:
 
     def direct(scenes, names, **kwargs):
         heard.append(kwargs)
-        return tuple("" for _ in scenes)
+        return tuple(variations.Staging() for _ in scenes)
 
-    monkeypatch.setattr(variations, "scene_expressions", direct)
+    monkeypatch.setattr(variations, "stage_scenes", direct)
     _draw_scene([_saved_aria(sheets=SHEETS)])
 
     assert heard[0]["looks"] == ["Big dark brown eyes."]

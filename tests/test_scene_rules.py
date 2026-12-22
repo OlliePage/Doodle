@@ -19,7 +19,7 @@ from colouring_factory.prompts import (
     build_traced_page_prompt,
 )
 from colouring_factory.storage import quick_drawing_options
-from colouring_factory.variations import scene_expressions  # the real one
+from colouring_factory.variations import stage_scenes  # the real one
 
 ARIA = ("Aria", "person", "Hair tied back.", "Big dark brown eyes.")
 TED = ("Ted", "toy", "One ear.", "Brown fur.")
@@ -48,10 +48,10 @@ def test_the_planner_is_told_what_the_cast_look_like_so_friends_differ(
 
     def reply(model, api_key, instruction):
         asked.append(instruction)
-        return '["Aria: laughing."]'
+        return '[{"layout": "Aria sits on its back.", "faces": "Aria: laughing."}]'
 
     monkeypatch.setattr(variations, "_openai_text", reply)
-    scene_expressions(
+    stage_scenes(
         ["riding a dinosaur with two friends"],
         ["Aria", "Ted"],
         looks=["Brown wavy hair.", ""],
