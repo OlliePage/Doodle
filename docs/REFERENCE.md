@@ -64,12 +64,11 @@ private `.venv` and installs anything missing, says which drawing services
 have a key, stops an app left running on port 8501 after asking, and opens
 Doodle.
 
-Stopping an old app matters more than it sounds. Streamlit re-reads `app.py`
-on every click but keeps the files it imported at startup, so an app left
-running through an update calls new code from old modules and fails on
-functions that are sitting right there in the file.
+Stopping an old app matters more than it sounds. Python keeps the files it
+read at startup, so an app left running through an update can mix old files
+with new ones and fail on functions that are sitting right there in the file.
 
-Two more targets: `make check` runs every check and reports without
+Two more targets: `make check` runs the start-up checks and reports without
 launching, and `make stop` stops an app running in a terminal you have since
 closed.
 
@@ -385,6 +384,9 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+`make lint` checks the style of the code, and that nothing in
+`colouring_factory/` uses the screens. It needs ruff (`brew install ruff`).
+
 The tests cover, among other things:
 
 - A4 PDF MediaBox dimensions
@@ -398,8 +400,31 @@ The tests cover, among other things:
 ## Repository structure
 
 ```text
-app.py                         Every screen of the interface
-colouring_factory/
+app.py                        Sets the page up and shows the current screen
+interface/                    Every screen, one file each, and what they share
+  screens.py                  The list of screens, by name: start here
+  home*.py                    The homepage and its settings
+  planning.py                 Deciding what will be drawn, before any is
+  drawing.py                  Drawing it, one paid request at a time
+  waiting.py                  The screen shown meanwhile
+  result*.py                  The finished doodle, and choosing between several
+  refine.py                   Changing a picture, and stepping between versions
+  badge.py, printing.py       The 58 mm badge, and sending a PDF to the printer
+  character*.py, cast.py      Saved characters: adding, editing and using them
+  photos.py, portraits.py     Reading their photos, and drawing them
+  tracing.py                  Pages of real people: drawn first, then traced
+  word_search*.py             Word searches: their settings, making and result
+  studio*.py                  Doodle Studio
+  history.py, library.py      Kept doodles, and putting one back on screen
+  connect.py, services.py     Connecting a drawing service, and using its key
+  models_menu.py              Choosing, adding and retiring models
+  navigation.py, top_bar.py   Back, Forward and the bar at the top
+  session.py                  What one visit remembers
+  problems.py                 Showing what went wrong and what puts it right
+  css/                        The styling
+colouring_factory/            Everything that has no screen
+  apis/                       What Doodle says to OpenAI, Google and Recraft, one
+                              file each
   appearance.py               Describing a photo in words, and what hides a face
   badge_preview.py            One badge rendered with its three boundaries
   browser_*.py                The page's own drag, print and Back buttons
@@ -407,8 +432,9 @@ colouring_factory/
   characters.py               Saved characters and their pictures
   credentials.py              Provider keys stored on this computer
   demo.py                     Built-in artwork catalogue
+  errors.py                   What can go wrong with a service, in plain words
   faces.py                    Finding faces with macOS Vision
-  generators.py               AI image providers
+  generators.py               Asking whichever service is connected for a picture
   guidance.py                 What each failure means and how to fix it
   history.py                  The chain of versions behind a refined picture
   image_processing.py         Black-and-white clean-up
@@ -420,10 +446,12 @@ colouring_factory/
   photo_check.py              Whether a photo will make a likeness
   photos.py                   Preparing and cropping photos
   preview.py                  PDF-to-PNG preview
-  prompts.py                  Colouring-art prompt factory
+  prompts/                    The drawing instructions: page styles, standing
+                              rules, scenes, changes and portraits
   providers.py                The image providers Doodle can use
   sheets.py                   Cutting single heads from a character sheet
   storage.py                  Saved doodles and settings
+  text_models.py              Asking whichever service is connected for words
   timings.py                  How long drawings take, for the waiting screen
   variations.py               Turning one idea into distinct scenes, and working
                               out how each one fits together
@@ -434,6 +462,14 @@ samples/                      Ready-made outputs
 scripts/                      The start-up check and the sample maker
 tests/                        One file for each area above
 ```
+
+Three rules keep it that way:
+
+- `interface/` uses `colouring_factory/`, never the reverse. `make lint` checks.
+- One screen does not import another. What two of them share has its own file.
+- Anything that costs money or leaves this computer is called through its module,
+  as `generators.refine_with_provider(…)`. The tests replace it there, and a
+  reader can see where money is spent.
 
 ## Known limits
 

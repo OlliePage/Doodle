@@ -18,7 +18,7 @@ from .storage import data_root
 # patches and its odd button; a character (an existing design, such as a
 # cartoon) gets told to keep its own particular design rather than a generic
 # version of the idea of it. See TOY_LIKENESS_RULE and NAMED_CHARACTER_RULE
-# in prompts.py.
+# in prompts/rules.py.
 CHARACTER_KINDS = ("person", "toy", "character")
 
 

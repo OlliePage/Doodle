@@ -263,10 +263,9 @@ def clear_the_port(*, assume_yes: bool) -> int:
 
     holders = port_holders(PORT)
     detail(
-        "Doodle is already running there. Streamlit re-reads app.py on every "
-        "click but keeps the files it imported at startup, so an app left "
-        "running through an update ends up calling new code from old modules "
-        "and fails on functions that are sitting right there in the file."
+        "Doodle is already running there. It keeps the files it read when it "
+        "started, so left running through an update it can mix old files with "
+        "new ones and fail on functions that are sitting right there in the file."
     )
     if holders:
         detail(f"Process {', '.join(holders)} is holding the port.")

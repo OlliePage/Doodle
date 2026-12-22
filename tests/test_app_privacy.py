@@ -58,7 +58,7 @@ def test_the_privacy_paragraph_discloses_the_name_and_marks_being_sent() -> None
     complete, omitting the character's name and the sentence the parent
     wrote describing their face — both sent with every picture alongside
     the photograph (build_caricature_prompt and build_character_scene_prompt
-    in colouring_factory/prompts.py both interpolate name and marks)."""
+    in colouring_factory/prompts/ both interpolate name and marks)."""
 
     sentences = re.split(r"(?<=[.!?])\s+", _about_tab_text())
     assert any(
@@ -93,7 +93,7 @@ def test_the_privacy_paragraph_discloses_the_appearance_description_being_sent()
     `describe_appearance` drafts a "how they really look" description from
     the photo (colouring_factory/appearance.py), and build_caricature_prompt
     / build_character_scene_prompt both interpolate it alongside `marks` on
-    every portrait, scene and badge (colouring_factory/prompts.py). The
+    every portrait, scene and badge (colouring_factory/prompts/). The
     paragraph enumerated only "what makes them recognisable" and stayed
     silent about this second, newer description field.
     """
@@ -110,7 +110,7 @@ def test_the_privacy_paragraph_discloses_the_appearance_description_being_sent()
 def test_the_privacy_paragraph_explains_a_retried_request_is_ordinary() -> None:
     """FB-14: the OpenAI client is built with `max_retries=2`
 
-    (colouring_factory/generators.py), so a busy or dropped connection can
+    (colouring_factory/apis/openai_api.py), so a busy or dropped connection can
     resend the whole request, photograph included, up to three times, and
     the parent sees an ordinary success throughout. The paragraph should say
     this plainly rather than let "sent" imply exactly one transmission.
