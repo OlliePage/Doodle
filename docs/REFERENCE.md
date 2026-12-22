@@ -17,6 +17,10 @@ illustration. Print geometry remains deterministic.
 
 - Minimal Doodle homepage
 - AI generation through Google Gemini, OpenAI or Recraft
+- Every scene worked out before it is drawn, so that it makes sense
+- A second, intricate version of any scene for a grown-up to colour
+- Word searches from a topic or your own words, with picture clues and answers
+- Warnings before a model Doodle depends on is withdrawn
 - Three original offline demo drawings
 - PNG, JPG and WebP upload
 - Strict black-and-white conversion
@@ -80,10 +84,20 @@ streamlit run app.py
 
 ## The homepage
 
-The homepage contains no settings, menus or explanation. It presents only the
-Doodle wordmark and one prompt bar. Enter a picture idea and press Return;
-Doodle opens the working studio with the idea carried into the generation
-form. Use **New doodle** in the studio to return to the clean homepage.
+The homepage holds the Doodle wordmark, one box and one button. Type an idea and
+press **Draw it**: Doodle shows a waiting screen, then the finished picture ready
+to print. **New doodle** returns to an empty homepage.
+
+A switch above the box chooses between a colouring page and a word search. The
+line of small text under the button shows the current settings, and each one opens
+its choices: how many pictures, who they are for, the style, who is in them and
+which model draws. The answers are remembered. **History** and **Favourites** are
+in the top corner once there is something in them, and **Back** and **Forward**
+work together with the browser's own buttons.
+
+The sliders and the millimetres live in Doodle Studio, under **Other sizes &
+advanced options** beneath a finished picture. The rules every screen follows are
+in [ui-conventions.md](ui-conventions.md).
 
 ### Dropping a picture on it
 
@@ -109,8 +123,6 @@ alternatives are several readings of the same thing rather than four copies.
 A dropped picture takes one of the drawing service's reference places, so the
 number of saved characters you can tick alongside it drops by one while it is
 attached. Pressing **New doodle** forgets it.
-
-Desktop and mobile visual previews are included in the `samples/` folder.
 
 ## AI generation
 
@@ -146,11 +158,19 @@ When you ask for more than one alternative, Doodle first asks the provider's
 text model to plan that many different scenes, varying the moment in the
 story, the camera framing, the setting and the mood. It is told who has been
 ticked and what any dropped picture shows, so it writes about them rather than
-making somebody up. Recraft has no text
-model, so it falls back to Doodle's own variation rules. Either way the
-drawing style, age profile and composition rules stay identical between
-alternatives, so what differs is the interpretation rather than the drawing
-conventions. The studio shows the plan under **How the alternatives differ**.
+making somebody up. Recraft has no text model, so it falls back to Doodle's own
+variation rules. Either way the drawing style, age profile and composition rules
+stay identical between alternatives, so what differs is the interpretation rather
+than the drawing conventions. The result screen shows the plan under **How these
+differ**, and the studio under **How the alternatives differ**.
+
+### A grown-up version of each scene
+
+Tick **Also draw a grown-up version of each scene**, beside the age, and every
+scene is drawn twice: once for the children and once with 150 or more small
+regions. The second is drawn from the first, or both are traced from one pencil
+drawing when real people are in it, so the two match. Three scenes make six
+pictures.
 
 ### Scenes that make sense
 
@@ -236,6 +256,20 @@ then. The age setting, the grown-up pairing and **Colour it in for me** do not
 apply and are not offered. It always draws at high quality and takes about a
 minute.
 
+### When a model is withdrawn
+
+Drawing and text models are retired by the companies that run them. At most once a
+day the homepage asks OpenAI when each model Doodle uses will end, and names any
+drawing model with a date, beside buttons for its replacements. Google and Recraft
+do not publish dates, so for them Doodle can only say so once a model has gone. If
+a text model has gone, its backup answers instead.
+
+Whenever Doodle has to settle for less than it was asked for, such as a scene
+nobody could plan or a clue without its picture, the screen that shows the result
+says what happened and why. The last hundred of these are kept in `problems.json`,
+and the latest are listed in the studio's sidebar. This all lives in
+`model_watch.py`.
+
 ### Changing a picture
 
 Beneath any generated picture is a **Make a change** box. Describe what you
@@ -256,6 +290,25 @@ generation, so the version count is shown beside the box.
 Refining works on generated pictures. Uploaded and demo artwork can be laid
 out and printed but not changed, because Doodle does not know which model
 drew them.
+
+## Word searches
+
+Text with a comma or a new line in it is used as your own list of words. Anything
+else is a topic, and the text model chooses words that suit it. Without a text model
+there are built-in lists for a dozen or so common topics.
+
+| Level | Grid | Words | Directions |
+|---|---|---|---|
+| 2-3 years | 5 × 5 | 3 | across |
+| 4-5 years | 6 × 6 | 5 | across, down |
+| 6-9 years | 10 × 10 | 8 | across, down, diagonal |
+| Grown-up | 14 × 14 | 14 | every direction, backwards too |
+
+Or set your own grid, number of words, directions and capitals, and save them as a
+favourite. Each word can have a small picture beside it, drawn once and kept, so
+**Make another** puts the same words in a new grid for nothing. The PDF is
+landscape or portrait, with the answers on a second page. Words that did not fit
+are named, never dropped silently.
 
 ## Badge dimensions
 
@@ -339,15 +392,19 @@ The tests cover, among other things:
 - 58 mm circle-grid capacity
 - printer-compensation mathematics
 - binary black-and-white output
-- all three main application layout branches
+- the words sent to each drawing service, and what is done with its reply
+- every screen, driven the way a person would, with the services faked
 
 ## Repository structure
 
 ```text
-app.py                         Doodle interface
+app.py                         Every screen of the interface
 colouring_factory/
+  appearance.py               Describing a photo in words, and what hides a face
   badge_preview.py            One badge rendered with its three boundaries
+  browser_*.py                The page's own drag, print and Back buttons
   calibration.py              Printer compensation
+  characters.py               Saved characters and their pictures
   credentials.py              Provider keys stored on this computer
   demo.py                     Built-in artwork catalogue
   faces.py                    Finding faces with macOS Vision
@@ -356,24 +413,29 @@ colouring_factory/
   history.py                  The chain of versions behind a refined picture
   image_processing.py         Black-and-white clean-up
   layouts.py                  Millimetre geometry and grids
+  model_watch.py              Models that are ending, and what went wrong
   models.py                   Typed configuration objects
+  navigation.py               The trail behind Back and Forward
   pdf_export.py               PDF creation
   photo_check.py              Whether a photo will make a likeness
+  photos.py                   Preparing and cropping photos
   preview.py                  PDF-to-PNG preview
   prompts.py                  Colouring-art prompt factory
   providers.py                The image providers Doodle can use
   sheets.py                   Cutting single heads from a character sheet
   storage.py                  Saved doodles and settings
+  timings.py                  How long drawings take, for the waiting screen
   variations.py               Turning one idea into distinct scenes, and working
                               out how each one fits together
-assets/                       Original demo line art
-docs/screenshots/             Images used by the main README
+  wordsearch*.py              Word searches: the grid, words, clues and PDF
+assets/                       Demo line art, style examples and fonts
+docs/                         This reference, interface rules, designs and lessons
 samples/                      Ready-made outputs
-scripts/                      Sample-generation utility
-tests/                        Geometry, export and smoke tests
+scripts/                      The start-up check and the sample maker
+tests/                        One file for each area above
 ```
 
-## MVP boundaries
+## Known limits
 
 - Generated artwork is raster PNG rather than editable vector SVG.
 - A free-form image model may alter a recurring character between

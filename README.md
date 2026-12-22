@@ -26,7 +26,8 @@ one.
 You type the idea in exactly as the child said it. Doodle asks an AI drawing
 service to illustrate it in thick, friendly outlines, cleans the result into
 pure black-and-white line art, and hands you a PDF that prints at true size.
-From idea to paper takes about a minute.
+From idea to paper takes about a minute, or two to three when real people are
+in the picture.
 
 And because Doodle can learn who your children are from a photo, the pages
 can star them. Here is what that looks like: two small sisters, camping with
@@ -43,6 +44,21 @@ saved Doodle characters, drawn in their real likeness from one photo each.</em>
 
 - **Draw anything.** Whatever they ask for, however strange. The drawing style
   stays chunky and toddler-friendly; only the idea changes.
+
+- **Scenes that make sense.** Before anything is drawn, Doodle works the scene
+  out: who stands where, which way they face, what their hands are doing and
+  where things land. So the line from a fishing rod goes into the water, and
+  food for the ducks reaches the ducks.
+
+  <img src="docs/screenshots/bear-fishing.png" width="260" alt="A colouring page: a bear sitting in a rowing boat, his fishing line dropping into ripples on the lake">
+
+- **One for them, one for you.** Doodle can draw a second, more intricate
+  version of the same scene, so a grown-up and a toddler can colour the same
+  picture side by side.
+
+- **Word searches.** Flip the switch above the box and type a topic, or your
+  own words. You get a word search pitched at your child's age, with a small
+  picture to colour beside each word and the answers on a second page.
 
 - **Draw *their* teddy.** Drag a photo anywhere onto the page — the way you
   drop a picture into Google Search — and type the adventure. A photo of a

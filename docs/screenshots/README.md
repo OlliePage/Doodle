@@ -8,6 +8,7 @@ replace one with a fresher capture.
 | Filename | What it shows |
 |---|---|
 | `homepage.png` | The Doodle homepage (the hero image at the top of the README) |
+| `bear-fishing.png` | A bear fishing from a rowing boat, drawn from those words alone |
 | `campfire-line-art.png` | Camping with the Peppa Pig family, as the page prints |
 | `campfire-coloured.png` | The same campfire scene coloured in |
 | `characters.png` | The Your characters screen with its caricature portraits |
